@@ -42,3 +42,9 @@ infrastructure/k8s/secret.yaml
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
