@@ -44,10 +44,59 @@ variable "api_desired_count" {
 
 variable "frontend_url" {
   type    = string
-  default = "http://localhost:5173"
+  default = "https://queue-manager-delta.vercel.app"
 }
 
 variable "cors_origins" {
   type    = string
-  default = "http://localhost:5173"
+  default = "https://queue-manager-delta.vercel.app"
+}
+
+variable "email_provider" {
+  type    = string
+  default = "console"
+}
+
+variable "email_from" {
+  type    = string
+  default = "no-reply@queuesys.local"
+}
+
+variable "enable_resend_secret" {
+  type        = bool
+  default     = false
+  description = "Set true after adding RESEND_API_KEY to the Secrets Manager JSON"
+}
+
+variable "enable_google_oauth" {
+  type        = bool
+  default     = false
+  description = "Set true after adding GOOGLE_CLIENT_SECRET to Secrets Manager"
+}
+
+variable "google_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "enable_microsoft_oauth" {
+  type        = bool
+  default     = false
+  description = "Set true after adding MICROSOFT_CLIENT_SECRET to Secrets Manager"
+}
+
+variable "microsoft_client_id" {
+  type    = string
+  default = ""
+}
+
+variable "microsoft_tenant_id" {
+  type    = string
+  default = "common"
+}
+
+variable "enable_redis_secret" {
+  type        = bool
+  default     = false
+  description = "Set true after adding REDIS_URL to the Secrets Manager JSON"
 }

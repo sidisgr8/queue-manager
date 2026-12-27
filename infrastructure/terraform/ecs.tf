@@ -111,9 +111,24 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.api.arn
+  dynamic "default_action" {
+    for_each = var.acm_certificate_arn != "" ? [1] : []
+    content {
+      type = "redirect"
+      redirect {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+
+  dynamic "default_action" {
+    for_each = var.acm_certificate_arn == "" ? [1] : []
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.api.arn
+    }
   }
 }
 
@@ -174,6 +189,29 @@ resource "aws_ecs_service" "ai" {
   }
 }
 
+locals {
+  api_base_url = var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"
+
+  api_optional_env = concat(
+    var.enable_google_oauth && var.google_client_id != "" ? [
+      { name = "GOOGLE_CLIENT_ID", value = var.google_client_id },
+      { name = "GOOGLE_REDIRECT_URI", value = "${local.api_base_url}/api/v1/auth/oauth/google/callback" }
+    ] : [],
+    var.enable_microsoft_oauth && var.microsoft_client_id != "" ? [
+      { name = "MICROSOFT_CLIENT_ID", value = var.microsoft_client_id },
+      { name = "MICROSOFT_TENANT_ID", value = var.microsoft_tenant_id },
+      { name = "MICROSOFT_REDIRECT_URI", value = "${local.api_base_url}/api/v1/auth/oauth/microsoft/callback" }
+    ] : []
+  )
+
+  api_optional_secrets = concat(
+    var.enable_resend_secret ? [{ name = "RESEND_API_KEY", valueFrom = "${aws_secretsmanager_secret.api.arn}:RESEND_API_KEY::" }] : [],
+    var.enable_google_oauth ? [{ name = "GOOGLE_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.api.arn}:GOOGLE_CLIENT_SECRET::" }] : [],
+    var.enable_microsoft_oauth ? [{ name = "MICROSOFT_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.api.arn}:MICROSOFT_CLIENT_SECRET::" }] : [],
+    var.enable_redis_secret ? [{ name = "REDIS_URL", valueFrom = "${aws_secretsmanager_secret.api.arn}:REDIS_URL::" }] : []
+  )
+}
+
 resource "aws_ecs_task_definition" "api" {
   family                   = "${local.name}-api"
   network_mode             = "awsvpc"
@@ -188,19 +226,22 @@ resource "aws_ecs_task_definition" "api" {
       image     = "${aws_ecr_repository.api.repository_url}:${var.api_image_tag}"
       essential = true
       portMappings = [{ containerPort = 5000, protocol = "tcp" }]
-      environment = [
+      environment = concat([
         { name = "NODE_ENV", value = "production" },
         { name = "PORT", value = "5000" },
         { name = "COOKIE_SECURE", value = "true" },
+        { name = "COOKIE_SAME_SITE", value = "none" },
+        { name = "EMAIL_PROVIDER", value = var.email_provider },
+        { name = "EMAIL_FROM", value = var.email_from },
         { name = "FRONTEND_URL", value = var.frontend_url },
         { name = "CORS_ORIGINS", value = var.cors_origins },
         { name = "AI_SERVICE_URL", value = "http://ai-service.${local.name}.internal:8000" }
-      ]
-      secrets = [
+      ], local.api_optional_env)
+      secrets = concat([
         { name = "MONGODB_URI", valueFrom = "${aws_secretsmanager_secret.api.arn}:MONGODB_URI::" },
         { name = "JWT_ACCESS_SECRET", valueFrom = "${aws_secretsmanager_secret.api.arn}:JWT_ACCESS_SECRET::" },
         { name = "COOKIE_SECRET", valueFrom = "${aws_secretsmanager_secret.api.arn}:COOKIE_SECRET::" }
-      ]
+      ], local.api_optional_secrets)
       logConfiguration = {
         logDriver = "awslogs"
         options = {
@@ -219,6 +260,11 @@ resource "aws_ecs_service" "api" {
   task_definition = aws_ecs_task_definition.api.arn
   desired_count   = var.api_desired_count
   launch_type     = "FARGATE"
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
 
   network_configuration {
     subnets          = aws_subnet.public[*].id
