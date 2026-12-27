@@ -24,6 +24,28 @@ kubectl apply -f infrastructure/k8s/web-deployment.yaml
 kubectl -n queuesys get pods,svc,hpa
 ```
 
+## Scaling, Failure Recovery & Observability Lab
+1. **Failure recovery:** Kill a pod and watch Kubernetes replace it automatically:
+   ```bash
+   kubectl -n queuesys delete pod -l app=queuesys-api --wait=false
+   kubectl -n queuesys get pods -w
+   ```
+2. **Probes:** Inspect liveness/readiness state and events:
+   ```bash
+   kubectl -n queuesys describe deployment queuesys-api
+   ```
+3. **Autoscaling (HPA):** Requires `metrics-server` in `kind`/Minikube. Drive load and watch replicas scale:
+   ```bash
+   kubectl -n queuesys get hpa -w
+   # In another terminal:
+   node infrastructure/loadtest/smoke-load.mjs http://localhost:5000 25 500
+   ```
+4. **Logs & resource usage:**
+   ```bash
+   kubectl -n queuesys logs -f deployment/queuesys-api
+   kubectl -n queuesys top pods
+   ```
+
 ## When to use ECS Fargate vs. EKS
 - **Use ECS Fargate** (default in `infrastructure/terraform`) for early-to-mid-stage QueueSys deployments: lower fixed cost, no control-plane fee, simpler operations.
 - **Evaluate EKS** only when multiple independent services/teams, custom operators/meshes, or multi-cloud portability actually justify the cluster cost and operational overhead.

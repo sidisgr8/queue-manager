@@ -190,7 +190,9 @@ resource "aws_ecs_service" "ai" {
 }
 
 locals {
-  api_base_url = var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"
+  api_base_url        = var.api_domain_name != "" ? "https://${var.api_domain_name}" : "http://${aws_lb.main.dns_name}"
+  effective_frontend  = var.frontend_url != "" ? var.frontend_url : (var.domain_name != "" ? "https://${var.domain_name}" : "https://${aws_cloudfront_distribution.web.domain_name}")
+  effective_cors      = var.cors_origins != "" ? var.cors_origins : local.effective_frontend
 
   api_optional_env = concat(
     var.enable_google_oauth && var.google_client_id != "" ? [
@@ -233,8 +235,8 @@ resource "aws_ecs_task_definition" "api" {
         { name = "COOKIE_SAME_SITE", value = "none" },
         { name = "EMAIL_PROVIDER", value = var.email_provider },
         { name = "EMAIL_FROM", value = var.email_from },
-        { name = "FRONTEND_URL", value = var.frontend_url },
-        { name = "CORS_ORIGINS", value = var.cors_origins },
+        { name = "FRONTEND_URL", value = local.effective_frontend },
+        { name = "CORS_ORIGINS", value = local.effective_cors },
         { name = "AI_SERVICE_URL", value = "http://ai-service.${local.name}.internal:8000" }
       ], local.api_optional_env)
       secrets = concat([

@@ -53,3 +53,15 @@ jobs:
       - run: docker build -f apps/api/Dockerfile -t queuesys-api:ci .
       - run: docker build -f apps/web/Dockerfile -t queuesys-web:ci .
       - run: docker build -t queuesys-ai:ci apps/ai-service
+      - name: Container vulnerability scan (API)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: queuesys-api:ci
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+      - name: Container vulnerability scan (AI Service)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: queuesys-ai:ci
+          severity: HIGH,CRITICAL
+          exit-code: "0"

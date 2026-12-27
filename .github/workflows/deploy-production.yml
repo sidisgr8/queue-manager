@@ -1,0 +1,62 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable image tag to deploy (e.g. git SHA)"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PROD_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push API and AI images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          docker build -f apps/api/Dockerfile -t "$REGISTRY/queuesys-production-api:$TAG" .
+          docker push "$REGISTRY/queuesys-production-api:$TAG"
+          docker build -t "$REGISTRY/queuesys-production-ai-service:$TAG" apps/ai-service
+          docker push "$REGISTRY/queuesys-production-ai-service:$TAG"
+
+      - name: Roll ECS services
+        run: |
+          aws ecs update-service --cluster queuesys-production-cluster --service queuesys-production-api --force-new-deployment
+          aws ecs update-service --cluster queuesys-production-cluster --service queuesys-production-ai --force-new-deployment
+
+      - name: Build & publish frontend to S3 + invalidate CloudFront
+        env:
+          VITE_API_URL: ${{ vars.PROD_VITE_API_URL }}
+          VITE_SOCKET_URL: ${{ vars.PROD_VITE_SOCKET_URL }}
+          WEB_BUCKET: ${{ vars.PROD_WEB_BUCKET }}
+          CF_DIST_ID: ${{ vars.PROD_CLOUDFRONT_DIST_ID }}
+        run: |
+          npm ci
+          npm run build:contracts
+          npm run build:web
+          aws s3 sync apps/web/dist "s3://$WEB_BUCKET" --delete
+          aws cloudfront create-invalidation --distribution-id "$CF_DIST_ID" --paths "/*"

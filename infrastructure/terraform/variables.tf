@@ -42,14 +42,40 @@ variable "api_desired_count" {
   default = 1
 }
 
+variable "route53_zone_id" {
+  type        = string
+  default     = ""
+  description = "Optional Route 53 hosted zone ID for creating DNS alias records"
+}
+
+variable "api_domain_name" {
+  type        = string
+  default     = ""
+  description = "Optional API subdomain (e.g. api.queuesys.example.com)"
+}
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Optional email address for CloudWatch alarms and AWS Budgets notifications"
+}
+
+variable "monthly_budget_usd" {
+  type        = string
+  default     = "50"
+  description = "Monthly AWS cost budget threshold in USD"
+}
+
 variable "frontend_url" {
-  type    = string
-  default = "https://queue-manager-delta.vercel.app"
+  type        = string
+  default     = ""
+  description = "Frontend origin URL; defaults to CloudFront or custom domain when empty"
 }
 
 variable "cors_origins" {
-  type    = string
-  default = "https://queue-manager-delta.vercel.app"
+  type        = string
+  default     = ""
+  description = "Allowed CORS origins; defaults to frontend_url when empty"
 }
 
 variable "email_provider" {

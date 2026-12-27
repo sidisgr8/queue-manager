@@ -21,3 +21,11 @@ output "ecr_ai_repository_url" {
 output "api_secret_arn" {
   value = aws_secretsmanager_secret.api.arn
 }
+
+output "cloudfront_distribution_id" {
+  value = aws_cloudfront_distribution.web.id
+}
+
+output "alerts_sns_topic_arn" {
+  value = aws_sns_topic.alerts.arn
+}

@@ -1,0 +1,48 @@
+name: Rollback ECS Service
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      service:
+        description: "Service to roll back"
+        required: true
+        type: choice
+        options:
+          - api
+          - ai
+      task_definition_revision:
+        description: "Previous task definition ARN or family:revision (e.g. queuesys-production-api:3)"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && secrets.AWS_PROD_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Roll back ECS service
+        run: |
+          CLUSTER="queuesys-${{ inputs.environment }}-cluster"
+          SERVICE="queuesys-${{ inputs.environment }}-${{ inputs.service }}"
+          aws ecs update-service \
+            --cluster "$CLUSTER" \
+            --service "$SERVICE" \
+            --task-definition "${{ inputs.task_definition_revision }}" \
+            --force-new-deployment
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
