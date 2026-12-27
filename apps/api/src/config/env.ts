@@ -17,6 +17,7 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
 
   FRONTEND_URL: z.string().url().default("http://localhost:5173"),

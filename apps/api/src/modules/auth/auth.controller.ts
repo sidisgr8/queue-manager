@@ -13,7 +13,7 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
   const cookieBase = {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
-    sameSite: "lax" as const,
+    sameSite: env.COOKIE_SAME_SITE,
     path: "/",
   };
 
