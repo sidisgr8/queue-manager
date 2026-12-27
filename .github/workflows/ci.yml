@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: pytest -v
+      - run: python -m pytest -v
       - run: python -m app.train_eval
 
   docker:
