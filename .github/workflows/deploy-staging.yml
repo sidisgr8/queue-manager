@@ -1,0 +1,44 @@
+name: Deploy Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (defaults to commit SHA)"
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push API & AI images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          docker build -f apps/api/Dockerfile -t "$REGISTRY/queuesys-staging-api:$TAG" .
+          docker push "$REGISTRY/queuesys-staging-api:$TAG"
+          docker build -t "$REGISTRY/queuesys-staging-ai-service:$TAG" apps/ai-service
+          docker push "$REGISTRY/queuesys-staging-ai-service:$TAG"
+
+      - name: Force new ECS deployment
+        run: |
+          aws ecs update-service --cluster queuesys-staging-cluster --service queuesys-staging-api --force-new-deployment
+          aws ecs update-service --cluster queuesys-staging-cluster --service queuesys-staging-ai --force-new-deployment

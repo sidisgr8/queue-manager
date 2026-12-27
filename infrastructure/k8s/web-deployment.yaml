@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: queuesys-web
+  namespace: queuesys
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: queuesys-web
+  template:
+    metadata:
+      labels:
+        app: queuesys-web
+    spec:
+      containers:
+        - name: web
+          image: queuesys-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queuesys-web
+  namespace: queuesys
+spec:
+  selector:
+    app: queuesys-web
+  ports:
+    - port: 8080
+      targetPort: 8080

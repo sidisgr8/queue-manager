@@ -1,0 +1,682 @@
+import mongoose from "mongoose";
+import type {
+  CreateQueueRequest,
+  JoinQueueRequest,
+  QueueStatus,
+  QueueView,
+  ReorderTicketsRequest,
+  TicketStatus,
+  TicketView,
+  UpdateQueueRequest,
+} from "@queuesys/contracts";
+import { AppError } from "../../shared/errors.js";
+import { TenantModel } from "../tenants/tenant.model.js";
+import { requireTenantMembership } from "../tenants/tenant.service.js";
+import { recordAuditLog } from "../tenants/auditLog.model.js";
+import { UserModel } from "../auth/user.model.js";
+import type { NotificationService } from "../notifications/notification.service.js";
+import { QueueModel, type QueueDoc } from "./queue.model.js";
+import { ACTIVE_TICKET_STATUSES, TicketModel, type TicketDoc } from "./ticket.model.js";
+import { QueueEventModel, type QueueEventType } from "./queueEvent.model.js";
+import { assertValidTicketTransition } from "./ticketStateMachine.js";
+
+export interface QueueRealtimeEmitter {
+  emitQueueUpdated(queue: QueueView): void;
+  emitQueueDeleted(queueId: string, tenantId: string): void;
+  emitTicketUpdated(ticket: TicketView): void;
+}
+
+export interface ActorInfo {
+  userId: string;
+  role: string;
+  tenantId: string | null;
+}
+
+function buildTicketViews(tickets: TicketDoc[]): TicketView[] {
+  let cumulativeWait = 0;
+  return tickets.map((t, index) => {
+    const estimatedWaitMinutes = index === 0 ? 0 : cumulativeWait;
+    cumulativeWait += t.expectedMinutes;
+    return {
+      id: t._id.toString(),
+      queueId: t.queueId.toString(),
+      tenantId: t.tenantId.toString(),
+      ticketNumber: t.ticketNumber,
+      sequence: t.sequence,
+      customerUserId: t.customerUserId.toString(),
+      customerName: t.customerName,
+      status: t.status,
+      position: index + 1,
+      expectedMinutes: t.expectedMinutes,
+      estimatedWaitMinutes,
+      note: t.note,
+      joinedAt: t.joinedAt.toISOString(),
+      calledAt: t.calledAt ? t.calledAt.toISOString() : null,
+      servingStartedAt: t.servingStartedAt ? t.servingStartedAt.toISOString() : null,
+      completedAt: t.completedAt ? t.completedAt.toISOString() : null,
+      updatedAt: t.updatedAt.toISOString(),
+    };
+  });
+}
+
+function buildSingleTicketView(ticket: TicketDoc, position: number | null, estimatedWaitMinutes: number): TicketView {
+  return {
+    id: ticket._id.toString(),
+    queueId: ticket.queueId.toString(),
+    tenantId: ticket.tenantId.toString(),
+    ticketNumber: ticket.ticketNumber,
+    sequence: ticket.sequence,
+    customerUserId: ticket.customerUserId.toString(),
+    customerName: ticket.customerName,
+    status: ticket.status,
+    position,
+    expectedMinutes: ticket.expectedMinutes,
+    estimatedWaitMinutes,
+    note: ticket.note,
+    joinedAt: ticket.joinedAt.toISOString(),
+    calledAt: ticket.calledAt ? ticket.calledAt.toISOString() : null,
+    servingStartedAt: ticket.servingStartedAt ? ticket.servingStartedAt.toISOString() : null,
+    completedAt: ticket.completedAt ? ticket.completedAt.toISOString() : null,
+    updatedAt: ticket.updatedAt.toISOString(),
+  };
+}
+
+function toQueueView(queue: QueueDoc, activeTickets: TicketDoc[]): QueueView {
+  const ticketViews = buildTicketViews(activeTickets);
+  return {
+    id: queue._id.toString(),
+    tenantId: queue.tenantId.toString(),
+    tenantName: queue.tenantName,
+    locationId: queue.locationId ? queue.locationId.toString() : null,
+    name: queue.name,
+    category: queue.category,
+    status: queue.status,
+    avgServiceTimeMinutes: queue.avgServiceTimeMinutes,
+    maxCapacity: queue.maxCapacity,
+    ticketPrefix: queue.ticketPrefix,
+    totalServed: queue.totalServed,
+    waitingCount: activeTickets.length,
+    location: {
+      address: queue.location?.address ?? "",
+      lat: queue.location?.lat ?? null,
+      lng: queue.location?.lng ?? null,
+    },
+    image: queue.image ?? null,
+    activeTickets: ticketViews,
+    createdAt: queue.createdAt.toISOString(),
+    updatedAt: queue.updatedAt.toISOString(),
+  };
+}
+
+function formatTicketNumber(prefix: string, seq: number): string {
+  return `${prefix}-${String(seq).padStart(3, "0")}`;
+}
+
+export class QueueService {
+  private realtime: QueueRealtimeEmitter | null = null;
+
+  constructor(private readonly notifications: NotificationService) {}
+
+  setRealtimeEmitter(emitter: QueueRealtimeEmitter): void {
+    this.realtime = emitter;
+  }
+
+  private async logEvent(params: {
+    tenantId: mongoose.Types.ObjectId;
+    queueId: mongoose.Types.ObjectId;
+    ticketId?: mongoose.Types.ObjectId | null;
+    actorUserId?: string | null;
+    type: QueueEventType;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    await QueueEventModel.create({
+      tenantId: params.tenantId,
+      queueId: params.queueId,
+      ticketId: params.ticketId ?? null,
+      actorUserId: params.actorUserId ? new mongoose.Types.ObjectId(params.actorUserId) : null,
+      type: params.type,
+      metadata: params.metadata ?? {},
+    });
+  }
+
+  async getQueueView(queueId: string, viewer?: ActorInfo): Promise<QueueView> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    const activeTickets = await TicketModel.find({
+      queueId: queue._id,
+      status: { $in: ACTIVE_TICKET_STATUSES },
+    }).sort({ sortOrder: 1, sequence: 1 });
+    const view = toQueueView(queue, activeTickets);
+    return this.redactViewForViewer(view, viewer);
+  }
+
+  private redactViewForViewer(view: QueueView, viewer?: ActorInfo): QueueView {
+    if (!viewer) return view;
+    if (viewer.role === "platform_admin") return view;
+    if (viewer.tenantId && viewer.tenantId === view.tenantId) return view;
+    // Privacy hardening: customers outside the tenant only see their own active ticket details.
+    return {
+      ...view,
+      activeTickets: view.activeTickets.filter((t) => t.customerUserId === viewer.userId),
+    };
+  }
+
+  async listQueues(
+    options?: { tenantId?: string; category?: string; search?: string },
+    viewer?: ActorInfo,
+  ): Promise<QueueView[]> {
+    const filter: Record<string, unknown> = {};
+    if (options?.tenantId) {
+      if (!mongoose.isValidObjectId(options.tenantId)) throw AppError.badRequest("Invalid tenant ID");
+      filter.tenantId = new mongoose.Types.ObjectId(options.tenantId);
+    }
+    if (options?.category && options.category !== "All") {
+      filter.category = options.category;
+    }
+    if (options?.search) {
+      const escaped = options.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.$or = [
+        { name: { $regex: escaped, $options: "i" } },
+        { tenantName: { $regex: escaped, $options: "i" } },
+      ];
+    }
+
+    const queues = await QueueModel.find(filter).sort({ createdAt: -1 });
+    if (queues.length === 0) return [];
+
+    const queueIds = queues.map((q) => q._id);
+    const activeTickets = await TicketModel.find({
+      queueId: { $in: queueIds },
+      status: { $in: ACTIVE_TICKET_STATUSES },
+    }).sort({ sortOrder: 1, sequence: 1 });
+
+    const ticketsByQueue = new Map<string, TicketDoc[]>();
+    for (const t of activeTickets) {
+      const key = t.queueId.toString();
+      const list = ticketsByQueue.get(key) ?? [];
+      list.push(t);
+      ticketsByQueue.set(key, list);
+    }
+
+    return queues.map((q) =>
+      this.redactViewForViewer(toQueueView(q, ticketsByQueue.get(q._id.toString()) ?? []), viewer),
+    );
+  }
+
+  async listMyTickets(userId: string): Promise<Array<TicketView & { queueName: string; tenantName: string; queueStatus: QueueStatus }>> {
+    const myDocs = await TicketModel.find({
+      customerUserId: new mongoose.Types.ObjectId(userId),
+    })
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    if (myDocs.length === 0) return [];
+    const queueIds = [...new Set(myDocs.map((d) => d.queueId.toString()))];
+    const queues = await QueueModel.find({ _id: { $in: queueIds } }).lean();
+    const queueById = new Map(queues.map((q) => [q._id.toString(), q]));
+
+    const activeAll = await TicketModel.find({
+      queueId: { $in: queueIds },
+      status: { $in: ACTIVE_TICKET_STATUSES },
+    }).sort({ sortOrder: 1, sequence: 1 });
+
+    const activeViewsByQueue = new Map<string, TicketView[]>();
+    for (const qid of queueIds) {
+      activeViewsByQueue.set(
+        qid,
+        buildTicketViews(activeAll.filter((t) => t.queueId.toString() === qid)),
+      );
+    }
+
+    return myDocs.map((d) => {
+      const qid = d.queueId.toString();
+      const q = queueById.get(qid);
+      const liveView = activeViewsByQueue.get(qid)?.find((v) => v.id === d._id.toString());
+      const base = liveView ?? buildSingleTicketView(d, null, 0);
+      return {
+        ...base,
+        queueName: q?.name ?? "Queue",
+        tenantName: q?.tenantName ?? "Business",
+        queueStatus: q?.status ?? "closed",
+      };
+    });
+  }
+
+  async createQueue(actor: ActorInfo, input: CreateQueueRequest): Promise<QueueView> {
+    if (!actor.tenantId) throw AppError.forbidden("A business tenant is required to create a queue");
+    await requireTenantMembership(actor.tenantId, actor.userId, ["owner", "manager"]);
+
+    const tenant = await TenantModel.findById(actor.tenantId);
+    if (!tenant) throw AppError.notFound("Tenant not found");
+
+    const queue = await QueueModel.create({
+      tenantId: tenant._id,
+      tenantName: tenant.name,
+      locationId: input.locationId && mongoose.isValidObjectId(input.locationId) ? new mongoose.Types.ObjectId(input.locationId) : null,
+      createdByUserId: new mongoose.Types.ObjectId(actor.userId),
+      name: input.name,
+      category: input.category,
+      avgServiceTimeMinutes: input.avgServiceTimeMinutes,
+      maxCapacity: input.maxCapacity ?? null,
+      ticketPrefix: input.ticketPrefix,
+      location: {
+        address: input.location?.address ?? "",
+        lat: input.location?.lat ?? null,
+        lng: input.location?.lng ?? null,
+      },
+      image: input.image ?? null,
+    });
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      actorUserId: actor.userId,
+      type: "queue_created",
+      metadata: { name: queue.name },
+    });
+
+    await recordAuditLog({
+      tenantId: queue.tenantId,
+      actorUserId: actor.userId,
+      action: "queue.created",
+      resourceType: "queue",
+      resourceId: queue._id.toString(),
+    });
+
+    const view = toQueueView(queue, []);
+    this.realtime?.emitQueueUpdated(view);
+    return view;
+  }
+
+  async updateQueue(actor: ActorInfo, queueId: string, input: UpdateQueueRequest): Promise<QueueView> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager"]);
+
+    if (input.name !== undefined) queue.name = input.name;
+    if (input.category !== undefined) queue.category = input.category;
+    if (input.avgServiceTimeMinutes !== undefined) queue.avgServiceTimeMinutes = input.avgServiceTimeMinutes;
+    if (input.maxCapacity !== undefined) queue.maxCapacity = input.maxCapacity;
+    if (input.image !== undefined) queue.image = input.image;
+    if (input.location !== undefined) {
+      queue.location = {
+        address: input.location.address ?? queue.location.address,
+        lat: input.location.lat !== undefined ? input.location.lat : queue.location.lat,
+        lng: input.location.lng !== undefined ? input.location.lng : queue.location.lng,
+      };
+    }
+    await queue.save();
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      actorUserId: actor.userId,
+      type: "queue_updated",
+    });
+
+    const view = await this.getQueueView(queueId);
+    this.realtime?.emitQueueUpdated(view);
+    return view;
+  }
+
+  async updateQueueStatus(actor: ActorInfo, queueId: string, status: QueueStatus): Promise<QueueView> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager"]);
+
+    const previous = queue.status;
+    queue.status = status;
+    await queue.save();
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      actorUserId: actor.userId,
+      type: "queue_status_changed",
+      metadata: { from: previous, to: status },
+    });
+
+    const view = await this.getQueueView(queueId);
+    this.realtime?.emitQueueUpdated(view);
+    return view;
+  }
+
+  async deleteQueue(actor: ActorInfo, queueId: string): Promise<void> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager"]);
+
+    const tenantId = queue.tenantId.toString();
+    await TicketModel.deleteMany({ queueId: queue._id });
+    await QueueModel.deleteOne({ _id: queue._id });
+
+    await recordAuditLog({
+      tenantId,
+      actorUserId: actor.userId,
+      action: "queue.deleted",
+      resourceType: "queue",
+      resourceId: queueId,
+    });
+
+    this.realtime?.emitQueueDeleted(queueId, tenantId);
+  }
+
+  async joinQueue(actor: ActorInfo, queueId: string, input: JoinQueueRequest): Promise<{ queue: QueueView; ticket: TicketView }> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+
+    // Idempotency support
+    if (input.idempotencyKey) {
+      const existingByKey = await TicketModel.findOne({
+        queueId: new mongoose.Types.ObjectId(queueId),
+        customerUserId: new mongoose.Types.ObjectId(actor.userId),
+        idempotencyKey: input.idempotencyKey,
+      });
+      if (existingByKey) {
+        const queueView = await this.getQueueView(queueId);
+        const ticketView =
+          queueView.activeTickets.find((t) => t.id === existingByKey._id.toString()) ??
+          buildSingleTicketView(existingByKey, null, 0);
+        return { queue: queueView, ticket: ticketView };
+      }
+    }
+
+    const user = await UserModel.findById(actor.userId).select("name").lean();
+    if (!user) throw AppError.unauthorized("User not found");
+
+    const preCheck = await QueueModel.findById(queueId);
+    if (!preCheck) throw AppError.notFound("Queue not found");
+    if (preCheck.status !== "open") {
+      throw AppError.conflict(`Cannot join queue while it is ${preCheck.status}`);
+    }
+
+    if (preCheck.maxCapacity !== null) {
+      const activeCount = await TicketModel.countDocuments({
+        queueId: preCheck._id,
+        status: { $in: ACTIVE_TICKET_STATUSES },
+      });
+      if (activeCount >= preCheck.maxCapacity) {
+        throw AppError.conflict("This queue has reached maximum capacity");
+      }
+    }
+
+    const alreadyActive = await TicketModel.findOne({
+      queueId: preCheck._id,
+      customerUserId: new mongoose.Types.ObjectId(actor.userId),
+      status: { $in: ACTIVE_TICKET_STATUSES },
+    });
+    if (alreadyActive) {
+      throw AppError.conflict("You already have an active ticket in this queue");
+    }
+
+    // Atomic sequence increment guarantees unique ticket numbers under concurrency.
+    const updatedQueue = await QueueModel.findOneAndUpdate(
+      { _id: preCheck._id, status: "open" },
+      { $inc: { ticketSequence: 1 } },
+      { new: true },
+    );
+    if (!updatedQueue) {
+      throw AppError.conflict("Queue is no longer accepting new tickets");
+    }
+
+    const sequence = updatedQueue.ticketSequence;
+    const ticketNumber = formatTicketNumber(updatedQueue.ticketPrefix, sequence);
+
+    let ticket: TicketDoc;
+    try {
+      ticket = await TicketModel.create({
+        tenantId: updatedQueue.tenantId,
+        queueId: updatedQueue._id,
+        ticketNumber,
+        sequence,
+        sortOrder: sequence * 1000,
+        customerUserId: new mongoose.Types.ObjectId(actor.userId),
+        customerName: user.name,
+        status: "waiting",
+        expectedMinutes: updatedQueue.avgServiceTimeMinutes,
+        note: input.note ?? "",
+        idempotencyKey: input.idempotencyKey ?? null,
+        joinedAt: new Date(),
+      });
+    } catch (err: unknown) {
+      if (typeof err === "object" && err !== null && "code" in err && (err as { code?: number }).code === 11000) {
+        throw AppError.conflict("You already have an active ticket in this queue");
+      }
+      throw err;
+    }
+
+    await this.logEvent({
+      tenantId: updatedQueue.tenantId,
+      queueId: updatedQueue._id,
+      ticketId: ticket._id,
+      actorUserId: actor.userId,
+      type: "ticket_joined",
+      metadata: { ticketNumber },
+    });
+
+    await this.notifications.enqueue({
+      userId: actor.userId,
+      tenantId: updatedQueue.tenantId.toString(),
+      queueId: updatedQueue._id.toString(),
+      ticketId: ticket._id.toString(),
+      type: "ticket_joined",
+      title: `Joined ${updatedQueue.name}`,
+      message: `Your ticket number is ${ticketNumber}.`,
+    });
+
+    const queueView = await this.getQueueView(queueId);
+    const ticketView =
+      queueView.activeTickets.find((t) => t.id === ticket._id.toString()) ??
+      buildSingleTicketView(ticket, null, 0);
+
+    this.realtime?.emitQueueUpdated(queueView);
+    this.realtime?.emitTicketUpdated(ticketView);
+
+    return { queue: queueView, ticket: ticketView };
+  }
+
+  async callNext(actor: ActorInfo, queueId: string): Promise<{ queue: QueueView; ticket: TicketView | null }> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager", "staff"]);
+
+    const nextTicket = await TicketModel.findOneAndUpdate(
+      { queueId: queue._id, status: "waiting" },
+      { $set: { status: "called", calledAt: new Date() } },
+      { sort: { sortOrder: 1, sequence: 1 }, new: true },
+    );
+
+    if (!nextTicket) {
+      return { queue: await this.getQueueView(queueId), ticket: null };
+    }
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      ticketId: nextTicket._id,
+      actorUserId: actor.userId,
+      type: "ticket_called",
+      metadata: { ticketNumber: nextTicket.ticketNumber },
+    });
+
+    await this.notifications.enqueue({
+      userId: nextTicket.customerUserId.toString(),
+      tenantId: queue.tenantId.toString(),
+      queueId: queue._id.toString(),
+      ticketId: nextTicket._id.toString(),
+      type: "ticket_called",
+      title: `It's your turn in ${queue.name}`,
+      message: `Ticket ${nextTicket.ticketNumber} has been called. Please proceed to the counter.`,
+      sendEmail: true,
+    });
+
+    const queueView = await this.getQueueView(queueId);
+    const ticketView =
+      queueView.activeTickets.find((t) => t.id === nextTicket._id.toString()) ??
+      buildSingleTicketView(nextTicket, 1, 0);
+
+    this.realtime?.emitQueueUpdated(queueView);
+    this.realtime?.emitTicketUpdated(ticketView);
+
+    return { queue: queueView, ticket: ticketView };
+  }
+
+  async transitionTicket(
+    actor: ActorInfo,
+    queueId: string,
+    ticketId: string,
+    targetStatus: TicketStatus,
+  ): Promise<{ queue: QueueView; ticket: TicketView }> {
+    if (!mongoose.isValidObjectId(queueId) || !mongoose.isValidObjectId(ticketId)) {
+      throw AppError.badRequest("Invalid queue or ticket ID");
+    }
+
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+
+    const ticket = await TicketModel.findOne({ _id: ticketId, queueId: queue._id });
+    if (!ticket) throw AppError.notFound("Ticket not found in this queue");
+
+    const isOwnerCustomer = ticket.customerUserId.toString() === actor.userId;
+    const customerAllowedTargets: TicketStatus[] = ["left", "cancelled"];
+
+    if (customerAllowedTargets.includes(targetStatus) && isOwnerCustomer) {
+      // Customer can leave/cancel their own ticket
+    } else {
+      await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager", "staff"]);
+    }
+
+    assertValidTicketTransition(ticket.status, targetStatus);
+
+    const now = new Date();
+    ticket.status = targetStatus;
+    if (targetStatus === "called") ticket.calledAt = now;
+    if (targetStatus === "serving") ticket.servingStartedAt = now;
+    if (["served", "cancelled", "skipped", "left", "no_show"].includes(targetStatus)) {
+      ticket.completedAt = now;
+    }
+    await ticket.save();
+
+    if (targetStatus === "served") {
+      await QueueModel.updateOne({ _id: queue._id }, { $inc: { totalServed: 1 } });
+    }
+
+    const eventType = `ticket_${targetStatus}` as QueueEventType;
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      ticketId: ticket._id,
+      actorUserId: actor.userId,
+      type: eventType,
+      metadata: { ticketNumber: ticket.ticketNumber },
+    });
+
+    if (["called", "served", "skipped", "cancelled"].includes(targetStatus)) {
+      await this.notifications.enqueue({
+        userId: ticket.customerUserId.toString(),
+        tenantId: queue.tenantId.toString(),
+        queueId: queue._id.toString(),
+        ticketId: ticket._id.toString(),
+        type: targetStatus === "called" ? "ticket_called" : targetStatus === "served" ? "ticket_served" : targetStatus === "skipped" ? "ticket_skipped" : "ticket_cancelled",
+        title: `Ticket ${ticket.ticketNumber} ${targetStatus}`,
+        message: `Your ticket in ${queue.name} is now marked as ${targetStatus}.`,
+        sendEmail: targetStatus === "called",
+      });
+    }
+
+    const queueView = await this.getQueueView(queueId);
+    const ticketView =
+      queueView.activeTickets.find((t) => t.id === ticket._id.toString()) ??
+      buildSingleTicketView(ticket, null, 0);
+
+    this.realtime?.emitQueueUpdated(queueView);
+    this.realtime?.emitTicketUpdated(ticketView);
+
+    return { queue: queueView, ticket: ticketView };
+  }
+
+  async updateTicketExpectedTime(
+    actor: ActorInfo,
+    queueId: string,
+    ticketId: string,
+    expectedMinutes: number,
+  ): Promise<QueueView> {
+    if (!mongoose.isValidObjectId(queueId) || !mongoose.isValidObjectId(ticketId)) {
+      throw AppError.badRequest("Invalid queue or ticket ID");
+    }
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager", "staff"]);
+
+    const ticket = await TicketModel.findOneAndUpdate(
+      { _id: ticketId, queueId: queue._id, status: { $in: ACTIVE_TICKET_STATUSES } },
+      { $set: { expectedMinutes } },
+      { new: true },
+    );
+    if (!ticket) throw AppError.notFound("Active ticket not found");
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      ticketId: ticket._id,
+      actorUserId: actor.userId,
+      type: "ticket_time_updated",
+      metadata: { expectedMinutes },
+    });
+
+    const queueView = await this.getQueueView(queueId);
+    this.realtime?.emitQueueUpdated(queueView);
+    return queueView;
+  }
+
+  async reorderTickets(actor: ActorInfo, queueId: string, input: ReorderTicketsRequest): Promise<QueueView> {
+    if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
+    const queue = await QueueModel.findById(queueId);
+    if (!queue) throw AppError.notFound("Queue not found");
+    await requireTenantMembership(queue.tenantId.toString(), actor.userId, ["owner", "manager"]);
+
+    const activeTickets = await TicketModel.find({
+      queueId: queue._id,
+      status: { $in: ACTIVE_TICKET_STATUSES },
+    });
+
+    const activeIds = new Set(activeTickets.map((t) => t._id.toString()));
+    const suppliedUnique = new Set(input.orderedTicketIds);
+
+    if (
+      suppliedUnique.size !== input.orderedTicketIds.length ||
+      suppliedUnique.size !== activeIds.size ||
+      input.orderedTicketIds.some((id) => !activeIds.has(id))
+    ) {
+      throw AppError.conflict(
+        "Reorder list must contain the exact set of active tickets with no duplicates",
+      );
+    }
+
+    const ops = input.orderedTicketIds.map((id, idx) => ({
+      updateOne: {
+        filter: { _id: new mongoose.Types.ObjectId(id), queueId: queue._id },
+        update: { $set: { sortOrder: (idx + 1) * 1000 } },
+      },
+    }));
+    if (ops.length > 0) {
+      await TicketModel.bulkWrite(ops);
+    }
+
+    await this.logEvent({
+      tenantId: queue.tenantId,
+      queueId: queue._id,
+      actorUserId: actor.userId,
+      type: "tickets_reordered",
+      metadata: { count: input.orderedTicketIds.length },
+    });
+
+    const queueView = await this.getQueueView(queueId);
+    this.realtime?.emitQueueUpdated(queueView);
+    return queueView;
+  }
+}

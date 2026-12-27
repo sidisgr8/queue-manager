@@ -1,119 +1,78 @@
-# QueueSys
+# QueueSys 2.0
 
-A full-stack virtual waiting-line platform that lets businesses manage queues while customers join remotely and track their place in line without standing physically at the venue.
-
-## Overview
-
-QueueSys is built around two user experiences:
-
-- **Queue managers** can create and operate queues, monitor customers, and control the flow of service.
-- **Remote customers** can discover a queue, join it remotely, and track their position and status.
-
-The goal is simple: move the waiting experience online so customers spend less time standing in physical lines while businesses get a clearer view of the queue.
-
-## Key Features
-
-- Role-based interfaces for queue managers and customers
-- Remote queue joining and live queue-status tracking
-- Optimistic UI updates for a responsive experience
-- AbortController-based polling to prevent overlapping or stale requests
-- Location-aware queue discovery
-- Address geocoding through the OpenStreetMap Nominatim API
-- Distance calculation using the Haversine formula for proximity-based sorting
-- Responsive React interface with Bootstrap styling
-- Lucide icons for a clean, consistent interface
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, Vite |
-| Styling | Bootstrap 5 |
-| Icons | Lucide React |
-| Location / Geocoding | OpenStreetMap Nominatim API |
-| Language | JavaScript (ES Modules) |
-| Tooling | Vite, ESLint |
+A multi-tenant virtual waiting-line SaaS platform. Businesses create and operate live queues while customers discover nearby queues, join remotely, track ticket positions in real time, and receive notifications when it's their turn.
 
 ## Architecture
 
+Monorepo using `npm workspaces`:
+
 ```text
-Customer / Queue Manager
-          │
-          ▼
-      React UI
-          │
-          ├── Queue state polling
-          ├── Optimistic updates
-          └── Location-aware discovery
-          │
-          ▼
-     Queue / API layer
-          │
-          └── AbortController
-          │
-          ▼
- OpenStreetMap Nominatim
-        (geocoding)
-          │
-          ▼
-   Haversine distance
-   (proximity sorting)
+packages/contracts/      Shared Zod schemas, transport types & Socket.IO contracts
+apps/api/                Node.js + Express 5 + TypeScript modular monolith (MongoDB, Socket.IO, BullMQ)
+apps/web/                React 19 + TypeScript + Vite + Tailwind CSS v4 + TanStack Query + Recharts
+apps/ai-service/         Python + FastAPI + scikit-learn wait-time & demand forecasting service
+infrastructure/terraform AWS ECS Fargate, ALB, ECR, S3 + CloudFront, Secrets Manager, CloudWatch
+infrastructure/k8s/      Kubernetes Deployments, Services, ConfigMap, Probes & HPA (kind/Minikube)
+docs/                    ADRs, v1 audit, migration strategy, operations runbook
 ```
 
-## Getting Started
+## Key Features
+
+- **Authentication & security:** Email/password (bcrypt), Google & Microsoft OIDC (Auth Code + PKCE `S256`), email verification, single-use forgot/reset password, rotating SHA-256 hashed refresh tokens in `HttpOnly` cookies with reuse detection, RBAC, rate limiting, Helmet, strict CORS, and Resend/console email provider.
+- **Multi-tenant SaaS:** `Tenant`, `Membership`, `Location`, `AuditLog`, and mandatory server-side tenant scoping.
+- **Queue & ticket engine:** Atomic unique ticket numbers (`Q-001`, …), duplicate-ticket prevention, idempotency keys, state machine transitions, capacity limits, server-validated ticket reordering, customer notes, and immutable `QueueEvent` logs.
+- **Realtime:** Authenticated Socket.IO rooms (`queue:*`, `tenant:*`, `user:*`) with automatic reconnect resync and optional Redis adapter + BullMQ workers.
+- **Analytics & AI:** Event-derived KPIs, peak hours, queue/staff performance, CSV export, and a separate FastAPI scikit-learn service benchmarked against a historical-average baseline (with transparent fallback when offline).
+- **Privacy:** External customers only see queue aggregate counts and their own tickets.
+
+## Quick Start (Local)
 
 ### Prerequisites
-
-- Node.js 18+
-- npm
-
-### Installation
+- Node.js 20+
+- npm 10+
 
 ```bash
-git clone https://github.com/sidisgr8/queue-manager.git
-cd queue-manager
 npm install
+npm run build:contracts
 ```
 
-### Development
-
+**Terminal 1 — API:**
 ```bash
-npm run dev
+# Instant local in-memory MongoDB (zero setup):
+npm run dev:api:memory
+
+# Or with persistent MongoDB (set MONGODB_URI in apps/api/.env first):
+cp apps/api/.env.example apps/api/.env
+npm run dev:api
 ```
 
-Vite will start the development server and print the local development URL in the terminal.
-
-### Production Build
-
+**Terminal 2 — Web:**
 ```bash
-npm run build
+npm run dev:web
 ```
 
-### Preview Production Build
+- Frontend: `http://localhost:5173`
+- API health/readiness: `http://localhost:5000/api/v1/ready`
+
+## Full Stack with Docker Compose
 
 ```bash
-npm run preview
+docker compose up --build
 ```
+Starts MongoDB, Redis, FastAPI AI service, API, and Nginx-served Web UI together with health checks.
 
-### Lint
+## Verification
 
 ```bash
+npm run typecheck
 npm run lint
+npm run build
+npm test
 ```
 
-## Why QueueSys?
-
-Traditional waiting lines make customers spend time inside a physical queue even when their service has not started. QueueSys moves that waiting experience online: customers can join remotely, monitor progress, and decide when it is worth arriving, while queue managers get a clearer operational view of the people waiting.
-
-## Project Highlights
-
-The project demonstrates practical frontend engineering around state synchronization, responsive UI design, location-aware discovery, and asynchronous request handling. A key implementation detail is the use of **AbortController-based polling**, allowing stale requests to be cancelled instead of competing with newer queue-state requests.
-
-## Repository
-
-[GitHub — QueueSys](https://github.com/sidisgr8/queue-manager)
-
-## Author
-
-**Siddharth Nair**  
-GitHub: [@sidisgr8](https://github.com/sidisgr8)
+## External Services Needed for Production
+- **MongoDB Atlas:** Rotate any old credentials from v1 and set `MONGODB_URI`.
+- **OAuth:** Set `GOOGLE_CLIENT_ID`/`SECRET` and `MICROSOFT_CLIENT_ID`/`SECRET` (and redirect URIs).
+- **Email:** Set `EMAIL_PROVIDER=resend` and `RESEND_API_KEY`.
+- **AWS / Terraform:** See `infrastructure/terraform/README.md`.
+- **Kubernetes lab:** See `infrastructure/k8s/README.md`.
