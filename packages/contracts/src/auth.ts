@@ -1,0 +1,79 @@
+import { z } from "zod";
+
+export const UserRoleSchema = z.enum([
+  "customer",
+  "staff",
+  "manager",
+  "owner",
+  "platform_admin",
+]);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const OAuthProviderSchema = z.enum(["google", "microsoft"]);
+export type OAuthProvider = z.infer<typeof OAuthProviderSchema>;
+
+export const RegisterRequestSchema = z.object({
+  email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be at most 128 characters"),
+  name: z.string().trim().min(1).max(100),
+  accountType: z.enum(["customer", "business"]).default("customer"),
+  businessName: z.string().trim().min(1).max(120).optional(),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+  password: z.string().min(1).max(128),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const ForgotPasswordRequestSchema = z.object({
+  email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+});
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
+
+export const ResetPasswordRequestSchema = z.object({
+  token: z.string().min(16).max(512),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be at most 128 characters"),
+});
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
+
+export const VerifyEmailRequestSchema = z.object({
+  token: z.string().min(16).max(512),
+});
+export type VerifyEmailRequest = z.infer<typeof VerifyEmailRequestSchema>;
+
+export const ResendVerificationRequestSchema = z.object({
+  email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+});
+export type ResendVerificationRequest = z.infer<typeof ResendVerificationRequestSchema>;
+
+export const PublicUserSchema = z.object({
+  id: z.string(),
+  email: z.string().email(),
+  name: z.string(),
+  role: UserRoleSchema,
+  emailVerified: z.boolean(),
+  linkedProviders: z.array(OAuthProviderSchema),
+  activeTenantId: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type PublicUser = z.infer<typeof PublicUserSchema>;
+
+export const AuthResponseSchema = z.object({
+  accessToken: z.string(),
+  user: PublicUserSchema,
+});
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+export const OAuthStartResponseSchema = z.object({
+  provider: OAuthProviderSchema,
+  authorizationUrl: z.string().url(),
+});
+export type OAuthStartResponse = z.infer<typeof OAuthStartResponseSchema>;

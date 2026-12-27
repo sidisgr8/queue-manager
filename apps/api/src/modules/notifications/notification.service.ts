@@ -1,0 +1,132 @@
+import { Queue, Worker } from "bullmq";
+import type { Redis } from "ioredis";
+import type { NotificationType, NotificationView } from "@queuesys/contracts";
+import type { EmailProvider } from "../../shared/email/emailProvider.js";
+import type { Logger } from "../../config/logger.js";
+import { NotificationModel } from "./notification.model.js";
+import { UserModel } from "../auth/user.model.js";
+
+export interface NotificationJobPayload {
+  userId: string;
+  tenantId?: string | null;
+  queueId?: string | null;
+  ticketId?: string | null;
+  type: NotificationType;
+  title: string;
+  message: string;
+  sendEmail?: boolean;
+}
+
+export type NotificationEmitter = (userId: string, notification: NotificationView) => void;
+
+export class NotificationService {
+  private bullQueue: Queue<NotificationJobPayload> | null = null;
+  private worker: Worker<NotificationJobPayload> | null = null;
+  private emitter: NotificationEmitter | null = null;
+
+  constructor(
+    private readonly emailProvider: EmailProvider,
+    private readonly logger: Logger,
+    redisClient?: Redis | null,
+  ) {
+    if (redisClient) {
+      this.bullQueue = new Queue<NotificationJobPayload>("queuesys-notifications", {
+        connection: redisClient,
+      });
+      this.worker = new Worker<NotificationJobPayload>(
+        "queuesys-notifications",
+        async (job) => {
+          await this.process(job.data);
+        },
+        { connection: redisClient },
+      );
+      this.worker.on("failed", (job, err) => {
+        this.logger.warn({ err, jobId: job?.id }, "Notification job failed");
+      });
+    }
+  }
+
+  setEmitter(emitter: NotificationEmitter): void {
+    this.emitter = emitter;
+  }
+
+  async enqueue(payload: NotificationJobPayload): Promise<void> {
+    if (this.bullQueue) {
+      await this.bullQueue.add("dispatch", payload, {
+        attempts: 3,
+        backoff: { type: "exponential", delay: 1000 },
+        removeOnComplete: 100,
+      });
+      return;
+    }
+    await this.process(payload);
+  }
+
+  private async process(payload: NotificationJobPayload): Promise<void> {
+    const doc = await NotificationModel.create({
+      userId: payload.userId,
+      tenantId: payload.tenantId ?? null,
+      queueId: payload.queueId ?? null,
+      ticketId: payload.ticketId ?? null,
+      type: payload.type,
+      channel: "in_app",
+      title: payload.title,
+      message: payload.message,
+    });
+
+    const view: NotificationView = {
+      id: doc._id.toString(),
+      type: doc.type,
+      channel: doc.channel,
+      title: doc.title,
+      message: doc.message,
+      queueId: doc.queueId ? doc.queueId.toString() : null,
+      ticketId: doc.ticketId ? doc.ticketId.toString() : null,
+      readAt: doc.readAt ? doc.readAt.toISOString() : null,
+      createdAt: doc.createdAt.toISOString(),
+    };
+
+    this.emitter?.(payload.userId, view);
+
+    if (payload.sendEmail) {
+      const user = await UserModel.findById(payload.userId).select("email").lean();
+      if (user?.email) {
+        await this.emailProvider.send({
+          to: user.email,
+          subject: payload.title,
+          text: payload.message,
+        });
+      }
+    }
+  }
+
+  async listForUser(userId: string): Promise<NotificationView[]> {
+    const docs = await NotificationModel.find({ userId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      type: doc.type,
+      channel: doc.channel,
+      title: doc.title,
+      message: doc.message,
+      queueId: doc.queueId ? doc.queueId.toString() : null,
+      ticketId: doc.ticketId ? doc.ticketId.toString() : null,
+      readAt: doc.readAt ? doc.readAt.toISOString() : null,
+      createdAt: doc.createdAt.toISOString(),
+    }));
+  }
+
+  async markRead(userId: string, notificationId: string): Promise<void> {
+    await NotificationModel.updateOne(
+      { _id: notificationId, userId },
+      { $set: { readAt: new Date() } },
+    );
+  }
+
+  async close(): Promise<void> {
+    await this.worker?.close();
+    await this.bullQueue?.close();
+  }
+}

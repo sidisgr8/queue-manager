@@ -1,0 +1,61 @@
+import { Router, type RequestHandler } from "express";
+import {
+  ForgotPasswordRequestSchema,
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  ResendVerificationRequestSchema,
+  ResetPasswordRequestSchema,
+  VerifyEmailRequestSchema,
+} from "@queuesys/contracts";
+import type { AppEnv } from "../../config/env.js";
+import { validateBody } from "../../shared/middleware/validate.js";
+import { createAuthRateLimiter } from "../../shared/middleware/rateLimit.js";
+import type { AuthService } from "./auth.service.js";
+import { createAuthController } from "./auth.controller.js";
+
+export function createAuthRouter(
+  authService: AuthService,
+  env: AppEnv,
+  authenticate: RequestHandler,
+): Router {
+  const router = Router();
+  const controller = createAuthController(authService, env);
+  const authLimiter = createAuthRateLimiter(env.NODE_ENV === "test" ? 500 : 30);
+
+  router.post("/register", authLimiter, validateBody(RegisterRequestSchema), controller.register);
+  router.post("/login", authLimiter, validateBody(LoginRequestSchema), controller.login);
+  router.post("/refresh", authLimiter, controller.refresh);
+  router.post("/logout", controller.logout);
+  router.post("/logout-all", authenticate, controller.logoutAll);
+  router.get("/me", authenticate, controller.me);
+
+  router.post(
+    "/verify-email",
+    authLimiter,
+    validateBody(VerifyEmailRequestSchema),
+    controller.verifyEmail,
+  );
+  router.post(
+    "/resend-verification",
+    authLimiter,
+    validateBody(ResendVerificationRequestSchema),
+    controller.resendVerification,
+  );
+  router.post(
+    "/forgot-password",
+    authLimiter,
+    validateBody(ForgotPasswordRequestSchema),
+    controller.forgotPassword,
+  );
+  router.post(
+    "/reset-password",
+    authLimiter,
+    validateBody(ResetPasswordRequestSchema),
+    controller.resetPassword,
+  );
+
+  router.get("/oauth/:provider/start", authLimiter, controller.oauthStart);
+  router.get("/oauth/:provider/callback", authLimiter, controller.oauthCallback);
+
+  return router;
+}
