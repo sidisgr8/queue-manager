@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser, QueueCategory, QueueView, TicketView } from "@queuesys/contracts";
-import { Clock, MapPin, Search, Users } from "lucide-react";
+import { Clock, ExternalLink, MapPin, Search, Users } from "lucide-react";
 import { apiRequest } from "../api/client";
 import {
   Button,
@@ -28,6 +28,18 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function getGoogleMapsUrl(location: QueueView["location"]): string | null {
+  if (location.lat !== null && location.lng !== null) {
+    return `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
+  }
+  if (location.address?.trim()) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.address.trim())}`;
+  }
+  return null;
+}
+
+type SortOption = "recent" | "name-asc" | "name-desc" | "nearest" | "shortest-wait";
+
 export function CustomerDiscoverPage({
   user,
   onNotify,
@@ -38,16 +50,29 @@ export function CustomerDiscoverPage({
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
-  const [sortBy, setSortBy] = useState<"recent" | "nearest" | "name">("recent");
+  const [sortBy, setSortBy] = useState<SortOption>("recent");
   const [userLoc, setUserLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (!navigator.geolocation) return;
+  const requestLocation = (notifyOnFail = false) => {
+    if (!navigator.geolocation) {
+      if (notifyOnFail) onNotify("Geolocation is not supported by your browser.");
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => setUserLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => {},
+      () => {
+        if (notifyOnFail) {
+          onNotify("Allow location access in your browser to sort by Nearest.");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
     );
+  };
+
+  useEffect(() => {
+    requestLocation(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const { data, isLoading, error } = useQuery({
@@ -85,31 +110,50 @@ export function CustomerDiscoverPage({
 
   const queues = useMemo(() => {
     const list = data?.queues ?? [];
-    const qLower = search.toLowerCase();
+    const qLower = search.trim().toLowerCase();
     const filtered = list.filter((q) => {
       const matchesSearch =
         !qLower ||
         q.name.toLowerCase().includes(qLower) ||
-        q.tenantName.toLowerCase().includes(qLower);
+        q.tenantName.toLowerCase().includes(qLower) ||
+        q.location.address.toLowerCase().includes(qLower);
       const matchesCat = category === "All" || q.category === category;
       return matchesSearch && matchesCat;
     });
 
-    if (sortBy === "name") return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-    if (sortBy === "nearest" && userLoc) {
+    if (sortBy === "name-asc") {
+      return [...filtered].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      );
+    }
+    if (sortBy === "name-desc") {
+      return [...filtered].sort((a, b) =>
+        b.name.localeCompare(a.name, undefined, { sensitivity: "base" }),
+      );
+    }
+    if (sortBy === "shortest-wait") {
+      return [...filtered].sort(
+        (a, b) =>
+          a.waitingCount * a.avgServiceTimeMinutes - b.waitingCount * b.avgServiceTimeMinutes,
+      );
+    }
+    if (sortBy === "nearest") {
       return [...filtered].sort((a, b) => {
-        const da =
-          a.location.lat !== null && a.location.lng !== null
-            ? haversineKm(userLoc.lat, userLoc.lng, a.location.lat, a.location.lng)
-            : Number.POSITIVE_INFINITY;
-        const db =
-          b.location.lat !== null && b.location.lng !== null
-            ? haversineKm(userLoc.lat, userLoc.lng, b.location.lat, b.location.lng)
-            : Number.POSITIVE_INFINITY;
+        const aHas = a.location.lat !== null && a.location.lng !== null;
+        const bHas = b.location.lat !== null && b.location.lng !== null;
+        if (!userLoc) return Number(bHas) - Number(aHas);
+        const da = aHas
+          ? haversineKm(userLoc.lat, userLoc.lng, a.location.lat!, a.location.lng!)
+          : Number.POSITIVE_INFINITY;
+        const db = bHas
+          ? haversineKm(userLoc.lat, userLoc.lng, b.location.lat!, b.location.lng!)
+          : Number.POSITIVE_INFINITY;
         return da - db;
       });
     }
-    return filtered;
+    return [...filtered].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
   }, [data, search, category, sortBy, userLoc]);
 
   return (
@@ -135,10 +179,22 @@ export function CustomerDiscoverPage({
             <option key={c} value={c}>{c}</option>
           ))}
         </Select>
-        <Select className="sm:w-40" value={sortBy} onChange={(e) => setSortBy(e.target.value as "recent" | "nearest" | "name")}>
+        <Select
+          className="sm:w-44"
+          value={sortBy}
+          onChange={(e) => {
+            const next = e.target.value as SortOption;
+            setSortBy(next);
+            if (next === "nearest" && !userLoc) {
+              requestLocation(true);
+            }
+          }}
+        >
           <option value="recent">Sort: Recent</option>
-          <option value="name">Sort: Name</option>
+          <option value="name-asc">Sort: A → Z</option>
+          <option value="name-desc">Sort: Z → A</option>
           <option value="nearest">Sort: Nearest</option>
+          <option value="shortest-wait">Sort: Shortest wait</option>
         </Select>
       </div>
 
@@ -185,12 +241,27 @@ export function CustomerDiscoverPage({
                     {q.maxCapacity !== null && <span>Cap {q.maxCapacity}</span>}
                   </div>
 
-                  {q.location.address && (
-                    <div className="flex items-center gap-1.5 text-xs text-ink-subtle">
-                      <MapPin className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{q.location.address}</span>
-                    </div>
-                  )}
+                  {(() => {
+                    const mapsUrl = getGoogleMapsUrl(q.location);
+                    if (!mapsUrl) return null;
+                    const label =
+                      q.location.address?.trim() ||
+                      `${q.location.lat!.toFixed(4)}, ${q.location.lng!.toFixed(4)}`;
+                    return (
+                      <a
+                        href={mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-accent hover:underline"
+                        title="Open location in Google Maps"
+                      >
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
+                        {dist && <span className="shrink-0 text-ink-subtle tabular-nums">· {dist} km</span>}
+                        <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                      </a>
+                    );
+                  })()}
 
                   {myTicket ? (
                     <div className="rounded-md border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs text-accent">
