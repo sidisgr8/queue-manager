@@ -559,9 +559,16 @@ export class QueueService {
     const now = new Date();
     ticket.status = targetStatus;
     if (targetStatus === "called") ticket.calledAt = now;
-    if (targetStatus === "serving") ticket.servingStartedAt = now;
+    if (targetStatus === "serving") {
+      if (!ticket.calledAt) ticket.calledAt = now;
+      ticket.servingStartedAt = now;
+    }
     if (["served", "cancelled", "skipped", "left", "no_show"].includes(targetStatus)) {
       ticket.completedAt = now;
+      // If served directly from waiting without a separate call step, track call time honestly
+      if (targetStatus === "served" && !ticket.calledAt) {
+        ticket.calledAt = now;
+      }
     }
     await ticket.save();
 

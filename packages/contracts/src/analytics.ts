@@ -10,16 +10,22 @@ export interface AnalyticsSummary {
   totalAbandoned: number;
   abandonmentRate: number;
   avgWaitMinutes: number;
+  avgWaitSeconds: number;
   avgServiceMinutes: number;
+  avgServiceSeconds: number;
+  avgTurnaroundSeconds: number;
   peakHours: Array<{ hour: number; label: string; count: number }>;
   dailyTrend: Array<{ date: string; joined: number; served: number; abandoned: number }>;
   queueBreakdown: Array<{
     queueId: string;
     queueName: string;
+    joined: number;
     served: number;
     abandoned: number;
     waiting: number;
     avgWaitMinutes: number;
+    avgWaitSeconds: number;
+    avgServiceSeconds: number;
   }>;
   staffPerformance: Array<{
     actorUserId: string;

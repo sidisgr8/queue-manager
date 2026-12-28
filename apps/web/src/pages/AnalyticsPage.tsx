@@ -10,12 +10,13 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Download } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { API_URL, apiRequest, getAccessToken } from "../api/client";
 import {
   Button,
@@ -27,30 +28,51 @@ import {
   StatMetric,
 } from "../components/ui";
 
+function formatDuration(seconds: number): string {
+  if (!seconds || seconds <= 0) return "0s";
+  if (seconds < 60) return `${seconds}s`;
+  const mins = seconds / 60;
+  if (mins < 60) return `${Math.round(mins * 10) / 10} min`;
+  const hrs = Math.floor(mins / 60);
+  const rem = Math.round(mins % 60);
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void }) {
   const [range, setRange] = useState<AnalyticsRange>("30d");
-
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["analytics", range],
-    queryFn: () => apiRequest<{ summary: AnalyticsSummary }>(`/analytics/summary?range=${range}`),
-  });
+  const [selectedQueueId, setSelectedQueueId] = useState<string>("all");
+  const tzOffset = new Date().getTimezoneOffset();
 
   const queuesQuery = useQuery({
     queryKey: ["queues"],
     queryFn: () => apiRequest<{ queues: QueueView[] }>("/queues"),
   });
 
-  const firstQueueId = queuesQuery.data?.queues[0]?.id;
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ["analytics", range, selectedQueueId, tzOffset],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        range,
+        tzOffset: String(tzOffset),
+      });
+      if (selectedQueueId !== "all") params.set("queueId", selectedQueueId);
+      return apiRequest<{ summary: AnalyticsSummary }>(`/analytics/summary?${params.toString()}`);
+    },
+  });
+
+  const queues = queuesQuery.data?.queues ?? [];
+  const forecastQueueId = selectedQueueId !== "all" ? selectedQueueId : queues[0]?.id;
+
   const forecastQuery = useQuery({
-    queryKey: ["ai-forecast", firstQueueId],
-    enabled: Boolean(firstQueueId),
+    queryKey: ["ai-forecast", forecastQueueId],
+    enabled: Boolean(forecastQueueId),
     queryFn: () =>
       apiRequest<{
         forecast: {
           modelSource: "ml_service" | "baseline_fallback";
           points: DemandForecastPoint[];
         };
-      }>(`/ai/queues/${firstQueueId}/forecast`),
+      }>(`/ai/queues/${forecastQueueId}/forecast`),
   });
 
   const exportCsv = async () => {
@@ -79,15 +101,34 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
     <div>
       <PageHeader
         title="Analytics"
-        description="Operational metrics derived directly from recorded queue events."
+        description="Live metrics computed from ticket timestamps and queue events in your local timezone."
         actions={
           <>
-            <Select className="w-36" value={range} onChange={(e) => setRange(e.target.value as AnalyticsRange)}>
+            <Select
+              className="w-44"
+              value={selectedQueueId}
+              onChange={(e) => setSelectedQueueId(e.target.value)}
+            >
+              <option value="all">All queues</option>
+              {queues.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              className="w-36"
+              value={range}
+              onChange={(e) => setRange(e.target.value as AnalyticsRange)}
+            >
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
               <option value="90d">Last 90 days</option>
               <option value="all">All time</option>
             </Select>
+            <Button variant="secondary" size="sm" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => void exportCsv()}>
               <Download className="h-3.5 w-3.5" /> Export CSV
             </Button>
@@ -100,17 +141,34 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
 
       {s && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <StatMetric label="Tickets joined" value={s.totalJoined} />
-            <StatMetric label="Served" value={s.totalServed} />
-            <StatMetric label="Abandonment rate" value={`${s.abandonmentRate}%`} hint={`${s.totalAbandoned} abandoned`} />
-            <StatMetric label="Avg wait" value={`${s.avgWaitMinutes} min`} />
-            <StatMetric label="Avg service" value={`${s.avgServiceMinutes} min`} />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+            <StatMetric label="Tickets joined" value={s.totalJoined} hint="New tickets issued" />
+            <StatMetric label="Served" value={s.totalServed} hint="Marked completed" />
+            <StatMetric
+              label="Abandonment rate"
+              value={`${s.abandonmentRate}%`}
+              hint={`${s.totalAbandoned} left / no-show`}
+            />
+            <StatMetric
+              label="Avg wait"
+              value={formatDuration(s.avgWaitSeconds)}
+              hint="Join → Call"
+            />
+            <StatMetric
+              label="Avg serve time"
+              value={formatDuration(s.avgServiceSeconds)}
+              hint="Call → Served"
+            />
+            <StatMetric
+              label="Avg total time"
+              value={formatDuration(s.avgTurnaroundSeconds)}
+              hint="Join → Served"
+            />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="rounded-lg border border-line bg-surface p-4">
-              <h2 className="mb-3 text-sm font-semibold text-ink">Peak Hours (UTC)</h2>
+              <h2 className="mb-3 text-sm font-semibold text-ink">Peak Hours (Local Time)</h2>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={s.peakHours}>
@@ -118,7 +176,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#71717a" }} interval={3} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
                     <Tooltip />
-                    <Bar dataKey="count" fill="#0f4c5c" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="count" name="Tickets joined" fill="#0f4c5c" radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -126,32 +184,59 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
 
             <section className="rounded-lg border border-line bg-surface p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">6-Hour Demand Forecast</h2>
-                {forecastQuery.data && (
-                  <span className="text-[11px] font-medium text-ink-subtle">
-                    {forecastQuery.data.forecast.modelSource === "ml_service"
-                      ? "FastAPI ML model"
-                      : "Historical baseline"}
-                  </span>
-                )}
+                <h2 className="text-sm font-semibold text-ink">Daily Volume Trend</h2>
+                <span className="text-[11px] text-ink-subtle">Joined vs. Served vs. Abandoned</span>
               </div>
-              {forecastQuery.data ? (
+              {s.dailyTrend.length === 0 ? (
+                <div className="flex h-56 items-center justify-center text-xs text-ink-subtle">
+                  No daily ticket activity in this period.
+                </div>
+              ) : (
                 <div className="h-56">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={forecastQuery.data.forecast.points}>
+                    <BarChart data={s.dailyTrend}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e4e4df" vertical={false} />
-                      <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#71717a" }} />
+                      <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#71717a" }} />
                       <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
                       <Tooltip />
-                      <Bar dataKey="expectedArrivals" name="Expected arrivals" fill="#2f6f7e" radius={[3, 3, 0, 0]} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="joined" name="Joined" fill="#0f4c5c" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="served" name="Served" fill="#0f766e" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="abandoned" name="Abandoned" fill="#b45309" radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              ) : (
-                <EmptyState title="No queue to forecast" description="Create a queue to view demand forecasts." />
               )}
             </section>
           </div>
+
+          <section className="rounded-lg border border-line bg-surface p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink">6-Hour Demand Forecast</h2>
+              {forecastQuery.data && (
+                <span className="text-[11px] font-medium text-ink-subtle">
+                  {forecastQuery.data.forecast.modelSource === "ml_service"
+                    ? "FastAPI ML model"
+                    : "Historical baseline"}
+                </span>
+              )}
+            </div>
+            {forecastQuery.data ? (
+              <div className="h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={forecastQuery.data.forecast.points}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4df" vertical={false} />
+                    <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#71717a" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
+                    <Tooltip />
+                    <Bar dataKey="expectedArrivals" name="Expected arrivals" fill="#2f6f7e" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <EmptyState title="No queue to forecast" description="Create a queue to view demand forecasts." />
+            )}
+          </section>
 
           <section className="rounded-lg border border-line bg-surface">
             <div className="border-b border-line px-4 py-3">
@@ -167,20 +252,24 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                   <thead className="border-b border-line bg-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
                     <tr>
                       <th className="px-4 py-2.5">Queue</th>
+                      <th className="px-4 py-2.5">Joined</th>
                       <th className="px-4 py-2.5">Served</th>
                       <th className="px-4 py-2.5">Abandoned</th>
                       <th className="px-4 py-2.5">Active</th>
                       <th className="px-4 py-2.5">Avg wait</th>
+                      <th className="px-4 py-2.5">Avg serve</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {s.queueBreakdown.map((q) => (
                       <tr key={q.queueId}>
                         <td className="px-4 py-2.5 font-medium text-ink">{q.queueName}</td>
+                        <td className="px-4 py-2.5 tabular-nums">{q.joined}</td>
                         <td className="px-4 py-2.5 tabular-nums">{q.served}</td>
                         <td className="px-4 py-2.5 tabular-nums">{q.abandoned}</td>
                         <td className="px-4 py-2.5 tabular-nums">{q.waiting}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{q.avgWaitMinutes} min</td>
+                        <td className="px-4 py-2.5 tabular-nums">{formatDuration(q.avgWaitSeconds)}</td>
+                        <td className="px-4 py-2.5 tabular-nums">{formatDuration(q.avgServiceSeconds)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -194,7 +283,9 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
               <h2 className="text-sm font-semibold text-ink">Staff Activity</h2>
             </div>
             {s.staffPerformance.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-ink-subtle">No staff actions recorded in this period.</div>
+              <div className="px-4 py-6 text-center text-xs text-ink-subtle">
+                No staff actions recorded in this period.
+              </div>
             ) : (
               <div className="divide-y divide-line">
                 {s.staffPerformance.map((st) => (

@@ -13,7 +13,13 @@ export function createAnalyticsRouter(authenticate: RequestHandler): Router {
       if (!tenantId) throw AppError.forbidden("A business tenant is required for analytics");
       const rangeParsed = AnalyticsRangeSchema.safeParse(req.query.range ?? "30d");
       const range = rangeParsed.success ? rangeParsed.data : "30d";
-      const summary = await getTenantAnalytics(tenantId, req.auth!.userId, range);
+      const queueId = typeof req.query.queueId === "string" && req.query.queueId !== "all" ? req.query.queueId : undefined;
+      const tzRaw = typeof req.query.tzOffset === "string" ? Number(req.query.tzOffset) : 0;
+      const tzOffsetMinutes = Number.isFinite(tzRaw) ? tzRaw : 0;
+      const summary = await getTenantAnalytics(tenantId, req.auth!.userId, range, {
+        queueId,
+        tzOffsetMinutes,
+      });
       res.json({ summary });
     } catch (err) {
       next(err);
