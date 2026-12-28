@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   PublicUser,
@@ -9,48 +9,81 @@ import type {
   WaitTimePredictionResponse,
 } from "@queuesys/contracts";
 import {
+  Activity,
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Crosshair,
+  ExternalLink,
+  LayoutGrid,
   Loader2,
   MapPin,
   Pause,
+  Pencil,
   Play,
   Plus,
+  Search,
   SkipForward,
   Sparkles,
+  Square,
   Trash2,
-  X,
+  UserX,
+  Users,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import {
+  extractCoordsFromMapsUrl,
+  formatWaitSince,
+  getGoogleMapsUrl,
+} from "../utils/format";
+import {
+  Badge,
   Button,
+  Card,
+  CardContent,
+  Dialog,
   EmptyState,
   ErrorBanner,
+  Field,
   Input,
-  LoadingState,
   PageHeader,
   Select,
+  Skeleton,
+  StatMetric,
   StatusBadge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  Tooltip,
 } from "../components/ui";
 
 const CATEGORIES: QueueCategory[] = ["Restaurant", "Hospital", "Bank", "Retail", "Event", "Other"];
 
-function extractCoordsFromMapsUrl(url: string): { lat: number; lng: number } | null {
-  const patterns = [
-    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
-    /[?&](?:q|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/,
-  ];
-  for (const regex of patterns) {
-    const match = url.match(regex);
-    if (match?.[1] && match?.[2]) {
-      return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) };
-    }
-  }
-  return null;
+interface QueueFormState {
+  name: string;
+  category: QueueCategory;
+  avgServiceTimeMinutes: number;
+  maxCapacity: string;
+  ticketPrefix: string;
+  address: string;
+  lat: string;
+  lng: string;
 }
+
+const EMPTY_FORM: QueueFormState = {
+  name: "",
+  category: "Other",
+  avgServiceTimeMinutes: 5,
+  maxCapacity: "",
+  ticketPrefix: "Q",
+  address: "",
+  lat: "",
+  lng: "",
+};
 
 export function ManagerConsolePage({
   user,
@@ -60,19 +93,25 @@ export function ManagerConsolePage({
   onNotify: (msg: string) => void;
 }) {
   const qc = useQueryClient();
-  const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    category: "Other" as QueueCategory,
-    avgServiceTimeMinutes: 5,
-    maxCapacity: "",
-    ticketPrefix: "Q",
-    address: "",
-    lat: "",
-    lng: "",
-  });
-  const [predictions, setPredictions] = useState<Record<string, WaitTimePredictionResponse>>({});
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | QueueStatus>("all");
+
+  // Create / Edit dialog state
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingQueue, setEditingQueue] = useState<QueueView | null>(null);
+  const [form, setForm] = useState<QueueFormState>(EMPTY_FORM);
   const [locating, setLocating] = useState(false);
+
+  // Delete confirmation dialog state
+  const [deleteTarget, setDeleteTarget] = useState<QueueView | null>(null);
+
+  // Ticket expected-time editor dialog state
+  const [timeTarget, setTimeTarget] = useState<{ queueId: string; ticket: TicketView } | null>(null);
+  const [expectedMinutesInput, setExpectedMinutesInput] = useState(5);
+
+  // AI wait-time predictions keyed by queueId
+  const [predictions, setPredictions] = useState<Record<string, WaitTimePredictionResponse>>({});
+  const [predictingId, setPredictingId] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["queues", user.activeTenantId],
@@ -87,53 +126,86 @@ export function ManagerConsolePage({
     void qc.invalidateQueries({ queryKey: ["analytics"] });
   };
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      apiRequest<{ queue: QueueView }>("/queues", {
+  const openCreate = () => {
+    setEditingQueue(null);
+    setForm(EMPTY_FORM);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (q: QueueView) => {
+    setEditingQueue(q);
+    setForm({
+      name: q.name,
+      category: q.category,
+      avgServiceTimeMinutes: q.avgServiceTimeMinutes,
+      maxCapacity: q.maxCapacity !== null ? String(q.maxCapacity) : "",
+      ticketPrefix: q.ticketPrefix,
+      address: q.location.address ?? "",
+      lat: q.location.lat !== null ? String(q.location.lat) : "",
+      lng: q.location.lng !== null ? String(q.location.lng) : "",
+    });
+    setDialogOpen(true);
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const locationPayload = {
+        address: form.address.trim(),
+        lat: form.lat ? Number(form.lat) : null,
+        lng: form.lng ? Number(form.lng) : null,
+      };
+      if (editingQueue) {
+        return apiRequest<{ queue: QueueView }>(`/queues/${editingQueue.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: form.name.trim(),
+            category: form.category,
+            avgServiceTimeMinutes: Number(form.avgServiceTimeMinutes) || 5,
+            maxCapacity: form.maxCapacity ? Number(form.maxCapacity) : null,
+            location: locationPayload,
+          }),
+        });
+      }
+      return apiRequest<{ queue: QueueView }>("/queues", {
         method: "POST",
         body: JSON.stringify({
-          name: form.name,
+          name: form.name.trim(),
           category: form.category,
           avgServiceTimeMinutes: Number(form.avgServiceTimeMinutes) || 5,
           maxCapacity: form.maxCapacity ? Number(form.maxCapacity) : null,
-          ticketPrefix: form.ticketPrefix || "Q",
-          location: {
-            address: form.address,
-            lat: form.lat ? Number(form.lat) : null,
-            lng: form.lng ? Number(form.lng) : null,
-          },
+          ticketPrefix: form.ticketPrefix.trim().toUpperCase() || "Q",
+          location: locationPayload,
         }),
-      }),
-    onSuccess: () => {
-      setShowCreate(false);
-      setForm({
-        name: "",
-        category: "Other",
-        avgServiceTimeMinutes: 5,
-        maxCapacity: "",
-        ticketPrefix: "Q",
-        address: "",
-        lat: "",
-        lng: "",
       });
-      onNotify("Queue created");
+    },
+    onSuccess: () => {
+      setDialogOpen(false);
+      onNotify(editingQueue ? "Queue updated" : "Queue created");
+      setEditingQueue(null);
+      setForm(EMPTY_FORM);
       refreshAll();
     },
-    onError: (err) => onNotify(err instanceof Error ? err.message : "Failed to create queue"),
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Failed to save queue"),
   });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: QueueStatus }) =>
       apiRequest(`/queues/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
-    onSuccess: refreshAll,
+    onSuccess: (_, vars) => {
+      onNotify(`Queue marked ${vars.status}`);
+      refreshAll();
+    },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Could not update status"),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/queues/${id}`, { method: "DELETE" }),
     onSuccess: () => {
+      setDeleteTarget(null);
       onNotify("Queue deleted");
       refreshAll();
     },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Failed to delete queue"),
   });
 
   const callNextMutation = useMutation({
@@ -143,12 +215,41 @@ export function ManagerConsolePage({
       onNotify(res.ticket ? `Called ${res.ticket.ticketNumber}` : "No waiting tickets");
       refreshAll();
     },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Failed to call next"),
   });
 
   const ticketActionMutation = useMutation({
-    mutationFn: ({ queueId, ticketId, action }: { queueId: string; ticketId: string; action: "serve" | "skip" | "no-show" }) =>
+    mutationFn: ({
+      queueId,
+      ticketId,
+      action,
+    }: {
+      queueId: string;
+      ticketId: string;
+      action: "serve" | "skip" | "no-show";
+    }) =>
       apiRequest(`/queues/${queueId}/tickets/${ticketId}/${action}`, { method: "POST" }),
-    onSuccess: refreshAll,
+    onSuccess: (_, vars) => {
+      const label =
+        vars.action === "serve" ? "served" : vars.action === "skip" ? "skipped" : "no-show";
+      onNotify(`Ticket marked ${label}`);
+      refreshAll();
+    },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Ticket update failed"),
+  });
+
+  const updateTimeMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/queues/${timeTarget!.queueId}/tickets/${timeTarget!.ticket.id}/time`, {
+        method: "PATCH",
+        body: JSON.stringify({ expectedMinutes: Math.max(1, Number(expectedMinutesInput) || 5) }),
+      }),
+    onSuccess: () => {
+      setTimeTarget(null);
+      onNotify("Expected service time updated");
+      refreshAll();
+    },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Failed to update time"),
   });
 
   const reorderMutation = useMutation({
@@ -161,18 +262,24 @@ export function ManagerConsolePage({
   });
 
   const runPrediction = async (queue: QueueView) => {
+    setPredictingId(queue.id);
     try {
-      const res = await apiRequest<{ prediction: WaitTimePredictionResponse }>("/ai/predict/wait-time", {
-        method: "POST",
-        body: JSON.stringify({
-          queueId: queue.id,
-          waitingCount: queue.waitingCount,
-          avgServiceTimeMinutes: queue.avgServiceTimeMinutes,
-        }),
-      });
+      const res = await apiRequest<{ prediction: WaitTimePredictionResponse }>(
+        "/ai/predict/wait-time",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            queueId: queue.id,
+            waitingCount: queue.waitingCount,
+            avgServiceTimeMinutes: queue.avgServiceTimeMinutes,
+          }),
+        },
+      );
       setPredictions((prev) => ({ ...prev, [queue.id]: res.prediction }));
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Prediction failed");
+    } finally {
+      setPredictingId(null);
     }
   };
 
@@ -193,14 +300,14 @@ export function ManagerConsolePage({
             { headers: { "Accept-Language": "en" } },
           );
           if (res.ok) {
-            const data = (await res.json()) as { display_name?: string };
-            if (data.display_name) {
-              const clean = data.display_name.split(",").slice(0, 3).join(",").trim();
+            const payload = (await res.json()) as { display_name?: string };
+            if (payload.display_name) {
+              const clean = payload.display_name.split(",").slice(0, 3).join(",").trim();
               setForm((f) => ({ ...f, address: clean }));
             }
           }
         } catch {
-          // Coordinates are already saved even if reverse geocoding fails
+          // Coordinates already captured
         } finally {
           setLocating(false);
           onNotify("GPS location captured");
@@ -241,7 +348,11 @@ export function ManagerConsolePage({
         { headers: { "Accept-Language": "en" } },
       );
       if (!res.ok) throw new Error("Lookup failed");
-      const result = (await res.json()) as Array<{ lat: string; lon: string; display_name?: string }>;
+      const result = (await res.json()) as Array<{
+        lat: string;
+        lon: string;
+        display_name?: string;
+      }>;
       if (result[0]) {
         const clean = result[0].display_name
           ? result[0].display_name.split(",").slice(0, 3).join(",").trim()
@@ -273,88 +384,616 @@ export function ManagerConsolePage({
     reorderMutation.mutate({ queueId: queue.id, orderedTicketIds: ids });
   };
 
-  const queues = data?.queues ?? [];
+  const allQueues = useMemo(() => data?.queues ?? [], [data?.queues]);
+  const filteredQueues = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allQueues.filter((item) => {
+      const matchSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.location.address.toLowerCase().includes(q);
+      const matchStatus = statusFilter === "all" || item.status === statusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [allQueues, search, statusFilter]);
+
+  const openCount = allQueues.filter((q) => q.status === "open").length;
+  const pausedCount = allQueues.filter((q) => q.status === "paused").length;
+  const totalWaiting = allQueues.reduce((sum, q) => sum + q.waitingCount, 0);
+  const totalServed = allQueues.reduce((sum, q) => sum + q.totalServed, 0);
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         title="Live Queues"
-        description="Operate active lines, call tickets, and monitor wait times."
+        description="Operate active lines, call and reorder tickets, adjust wait estimates, and manage locations."
         actions={
-          <Button size="sm" onClick={() => setShowCreate((v) => !v)}>
-            <Plus className="h-3.5 w-3.5" /> {showCreate ? "Close form" : "New queue"}
+          <Button size="sm" onClick={openCreate}>
+            <Plus className="h-3.5 w-3.5" /> New queue
           </Button>
         }
       />
 
-      {showCreate && (
+      {/* Operational KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatMetric
+          label="Open queues"
+          value={openCount}
+          hint={pausedCount > 0 ? `${pausedCount} paused` : `${allQueues.length} total`}
+          icon={<Activity className="h-3.5 w-3.5" />}
+          tone="mint"
+        />
+        <StatMetric
+          label="Waiting now"
+          value={totalWaiting}
+          hint="Active customer tickets"
+          icon={<Users className="h-3.5 w-3.5" />}
+          tone="accent"
+        />
+        <StatMetric
+          label="Served (all-time)"
+          value={totalServed}
+          hint="Across listed queues"
+          icon={<Check className="h-3.5 w-3.5" />}
+          tone="default"
+        />
+        <StatMetric
+          label="Paused / closed"
+          value={allQueues.length - openCount}
+          hint="Not accepting new joins"
+          icon={<Pause className="h-3.5 w-3.5" />}
+          tone="warning"
+        />
+      </div>
+
+      {/* Filter Bar */}
+      {allQueues.length > 0 && (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-subtle" />
+            <Input
+              className="pl-9"
+              placeholder="Filter queues by name, category, or address…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Select
+            className="sm:w-44"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "all" | QueueStatus)}
+          >
+            <option value="all">All statuses</option>
+            <option value="open">Open</option>
+            <option value="paused">Paused</option>
+            <option value="closed">Closed</option>
+          </Select>
+        </div>
+      )}
+
+      {/* Loading Skeleton */}
+      {isLoading && (
+        <div className="space-y-4">
+          {Array.from({ length: 2 }).map((_, idx) => (
+            <Card key={idx}>
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-5 w-44" />
+                  <Skeleton className="h-7 w-52" />
+                </div>
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <ErrorBanner
+          message={error instanceof Error ? error.message : "Failed to load queues"}
+        />
+      )}
+
+      {!isLoading && !error && allQueues.length === 0 && (
+        <EmptyState
+          icon={<LayoutGrid className="h-5 w-5" />}
+          title="No queues yet"
+          description="Create your first queue to start issuing live tickets and tracking customer wait times."
+          action={
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="h-3.5 w-3.5" /> Create queue
+            </Button>
+          }
+        />
+      )}
+
+      {!isLoading && !error && allQueues.length > 0 && filteredQueues.length === 0 && (
+        <EmptyState
+          title="No queues match your filters"
+          description="Clear the search query or switch status filter to see all queues."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setStatusFilter("all");
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
+      )}
+
+      {/* Queue Cards */}
+      <div className="space-y-4">
+        {filteredQueues.map((q) => {
+          const pred = predictions[q.id];
+          const mapsUrl = getGoogleMapsUrl(q.location);
+          const capPct =
+            q.maxCapacity && q.maxCapacity > 0
+              ? Math.min(100, Math.round((q.waitingCount / q.maxCapacity) * 100))
+              : null;
+
+          return (
+            <Card key={q.id} className="overflow-hidden">
+              <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[15px] font-semibold text-ink">{q.name}</h2>
+                    <StatusBadge status={q.status} />
+                    <Badge tone="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                      Prefix: {q.ticketPrefix}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
+                    <span>{q.category}</span>
+                    <span>·</span>
+                    <span>
+                      <strong className="text-ink">{q.waitingCount}</strong> active
+                      {q.maxCapacity !== null && ` / ${q.maxCapacity}`}
+                    </span>
+                    <span>·</span>
+                    <span>{q.totalServed} served</span>
+                    <span>·</span>
+                    <span>~{q.avgServiceTimeMinutes} min avg</span>
+                    {mapsUrl && (
+                      <>
+                        <span>·</span>
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex max-w-[220px] items-center gap-1 font-medium text-accent hover:underline"
+                        >
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="truncate">
+                            {q.location.address?.trim() ||
+                              `${q.location.lat!.toFixed(3)}, ${q.location.lng!.toFixed(3)}`}
+                          </span>
+                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                        </a>
+                      </>
+                    )}
+                  </div>
+                  {capPct !== null && (
+                    <div className="mt-1.5 flex items-center gap-2 max-w-xs">
+                      <div className="h-1.5 flex-1 rounded-full bg-subtle overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            capPct >= 85 ? "bg-amber-500" : "bg-accent"
+                          }`}
+                          style={{ width: `${capPct}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-medium text-ink-subtle tabular-nums">
+                        {capPct}% full
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <Button
+                    size="sm"
+                    disabled={q.waitingCount === 0 || callNextMutation.isPending}
+                    onClick={() => callNextMutation.mutate(q.id)}
+                  >
+                    Call next
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={predictingId === q.id}
+                    onClick={() => void runPrediction(q)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Estimate
+                  </Button>
+                  {q.status === "open" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => statusMutation.mutate({ id: q.id, status: "paused" })}
+                    >
+                      <Pause className="h-3.5 w-3.5" /> Pause
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => statusMutation.mutate({ id: q.id, status: "open" })}
+                    >
+                      <Play className="h-3.5 w-3.5" /> Resume
+                    </Button>
+                  )}
+                  <Tooltip content="Close queue">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Close queue"
+                      disabled={q.status === "closed"}
+                      onClick={() => statusMutation.mutate({ id: q.id, status: "closed" })}
+                    >
+                      <Square className="h-3 w-3" />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content="Edit queue">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label="Edit queue"
+                      onClick={() => openEdit(q)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content="Delete queue">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      aria-label="Delete queue"
+                      onClick={() => setDeleteTarget(q)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </Tooltip>
+                </div>
+              </div>
+
+              {pred && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-accent-border bg-accent-soft px-4 py-2 text-xs text-accent tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Clear time: {pred.predictedWaitMinutes} min
+                    </span>
+                    <span className="text-ink-muted">
+                      Baseline: {pred.baselineWaitMinutes} min
+                    </span>
+                    <span className="text-ink-muted">
+                      Suggested staff: <strong className="text-ink">{pred.recommendedStaff}</strong>
+                    </span>
+                    <Badge
+                      tone={
+                        pred.demandLevel === "high"
+                          ? "danger"
+                          : pred.demandLevel === "moderate"
+                            ? "warning"
+                            : "mint"
+                      }
+                      className="uppercase text-[10px] px-1.5 py-0"
+                    >
+                      {pred.demandLevel} demand
+                    </Badge>
+                  </div>
+                  <span className="text-[11px] text-ink-subtle">
+                    {pred.modelSource === "ml_service" ? "FastAPI ML model" : "Historical baseline"} ·{" "}
+                    {pred.modelName}
+                  </span>
+                </div>
+              )}
+
+              {q.activeTickets.length === 0 ? (
+                <div className="px-4 py-7 text-center text-xs text-ink-subtle">
+                  No active tickets in {q.name}. Customers will appear here live when they join.
+                </div>
+              ) : (
+                <Table>
+                  <TableHead>
+                    <tr>
+                      <TableHeaderCell className="w-24">Ticket</TableHeaderCell>
+                      <TableHeaderCell>Customer</TableHeaderCell>
+                      <TableHeaderCell className="w-24">Status</TableHeaderCell>
+                      <TableHeaderCell className="w-28">Waiting</TableHeaderCell>
+                      <TableHeaderCell className="w-28">Est. time</TableHeaderCell>
+                      <TableHeaderCell className="text-right">Actions</TableHeaderCell>
+                    </tr>
+                  </TableHead>
+                  <TableBody>
+                    {q.activeTickets.map((t, idx) => (
+                      <TableRow key={t.id}>
+                        <TableCell className="font-mono text-xs font-semibold text-ink tabular-nums">
+                          {t.ticketNumber}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium text-ink">{t.customerName}</div>
+                          {t.note && (
+                            <div className="mt-0.5 text-xs text-ink-subtle line-clamp-1">
+                              {t.note}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={t.status} />
+                        </TableCell>
+                        <TableCell className="text-xs text-ink-muted tabular-nums">
+                          {formatWaitSince(t.joinedAt)}
+                        </TableCell>
+                        <TableCell>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTimeTarget({ queueId: q.id, ticket: t });
+                              setExpectedMinutesInput(t.expectedMinutes || q.avgServiceTimeMinutes);
+                            }}
+                            title="Adjust expected service time"
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-ink-muted tabular-nums hover:bg-subtle hover:text-ink cursor-pointer"
+                          >
+                            <Clock className="h-3 w-3 text-ink-subtle" />
+                            {t.estimatedWaitMinutes} min
+                          </button>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-end gap-1">
+                            <Tooltip content="Move up">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Move ticket up"
+                                disabled={idx === 0 || reorderMutation.isPending}
+                                onClick={() => moveTicket(q, idx, -1)}
+                              >
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              </Button>
+                            </Tooltip>
+                            <Tooltip content="Move down">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Move ticket down"
+                                disabled={
+                                  idx === q.activeTickets.length - 1 || reorderMutation.isPending
+                                }
+                                onClick={() => moveTicket(q, idx, 1)}
+                              >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              </Button>
+                            </Tooltip>
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                ticketActionMutation.mutate({
+                                  queueId: q.id,
+                                  ticketId: t.id,
+                                  action: "serve",
+                                })
+                              }
+                            >
+                              <Check className="h-3.5 w-3.5" /> Serve
+                            </Button>
+                            <Tooltip content="Skip">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label="Skip ticket"
+                                onClick={() =>
+                                  ticketActionMutation.mutate({
+                                    queueId: q.id,
+                                    ticketId: t.id,
+                                    action: "skip",
+                                  })
+                                }
+                              >
+                                <SkipForward className="h-3.5 w-3.5" />
+                              </Button>
+                            </Tooltip>
+                            <Tooltip content="No-show">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Mark no-show"
+                                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                                onClick={() =>
+                                  ticketActionMutation.mutate({
+                                    queueId: q.id,
+                                    ticketId: t.id,
+                                    action: "no-show",
+                                  })
+                                }
+                              >
+                                <UserX className="h-3.5 w-3.5" />
+                              </Button>
+                            </Tooltip>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Create / Edit Queue Dialog */}
+      <Dialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        title={editingQueue ? `Edit ${editingQueue.name}` : "Create a new queue"}
+        description={
+          editingQueue
+            ? "Update queue configuration, capacity, or pinned location."
+            : "Configure ticket prefix, expected service time, and optional location."
+        }
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              loading={saveMutation.isPending}
+              disabled={!form.name.trim()}
+              onClick={() => saveMutation.mutate()}
+            >
+              {editingQueue ? "Save changes" : "Create queue"}
+            </Button>
+          </>
+        }
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            createMutation.mutate();
+            if (!form.name.trim()) return;
+            saveMutation.mutate();
           }}
-          className="mb-6 rounded-lg border border-line bg-surface p-4"
+          className="space-y-4"
         >
-          <div className="mb-3 text-sm font-semibold text-ink">Create Queue</div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-ink-muted">Name</label>
-              <Input required placeholder="Service Desk A" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-ink-muted">Category</label>
-              <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as QueueCategory })}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-ink-muted">Avg time (min)</label>
-              <Input type="number" min={1} max={240} value={form.avgServiceTimeMinutes} onChange={(e) => setForm({ ...form, avgServiceTimeMinutes: Number(e.target.value) })} />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-ink-muted">Ticket prefix</label>
-              <Input maxLength={6} value={form.ticketPrefix} onChange={(e) => setForm({ ...form, ticketPrefix: e.target.value.toUpperCase() })} />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-ink-muted">Capacity (optional)</label>
-              <Input type="number" min={1} placeholder="Unlimited" value={form.maxCapacity} onChange={(e) => setForm({ ...form, maxCapacity: e.target.value })} />
-            </div>
-          </div>
-          <div className="mt-3 space-y-2">
-            <div className="flex flex-wrap gap-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Queue name" htmlFor="q-name">
               <Input
-                className="flex-1 min-w-[220px]"
-                placeholder="Address or Google Maps link (or leave blank & click Use GPS)"
-                value={form.address}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const coords = extractCoordsFromMapsUrl(val);
-                  if (coords) {
-                    setForm({ ...form, address: val, lat: coords.lat.toFixed(6), lng: coords.lng.toFixed(6) });
-                    onNotify("Coordinates extracted");
-                  } else {
-                    setForm({ ...form, address: val });
-                  }
-                }}
+                id="q-name"
+                required
+                autoFocus
+                placeholder="e.g. Service Desk A"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
-              <Button type="button" variant="secondary" size="sm" disabled={locating} onClick={() => void geocode()}>
-                {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />} Locate
-              </Button>
-              <Button type="button" variant="secondary" size="sm" disabled={locating} onClick={captureGpsLocation}>
-                <Crosshair className="h-3.5 w-3.5" /> Use GPS
-              </Button>
-              <Button type="submit" size="sm" disabled={createMutation.isPending}>
-                {createMutation.isPending ? "Creating…" : "Create queue"}
-              </Button>
-            </div>
+            </Field>
+            <Field label="Category" htmlFor="q-category">
+              <Select
+                id="q-category"
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value as QueueCategory })}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Avg service time (min)" htmlFor="q-avg">
+              <Input
+                id="q-avg"
+                type="number"
+                min={1}
+                max={240}
+                value={form.avgServiceTimeMinutes}
+                onChange={(e) =>
+                  setForm({ ...form, avgServiceTimeMinutes: Number(e.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Ticket prefix"
+              htmlFor="q-prefix"
+              hint={editingQueue ? "Fixed after creation" : "1–6 letters/numbers"}
+            >
+              <Input
+                id="q-prefix"
+                maxLength={6}
+                disabled={Boolean(editingQueue)}
+                value={form.ticketPrefix}
+                onChange={(e) => setForm({ ...form, ticketPrefix: e.target.value.toUpperCase() })}
+              />
+            </Field>
+            <Field label="Max capacity (optional)" htmlFor="q-cap">
+              <Input
+                id="q-cap"
+                type="number"
+                min={1}
+                max={5000}
+                placeholder="Unlimited"
+                value={form.maxCapacity}
+                onChange={(e) => setForm({ ...form, maxCapacity: e.target.value })}
+              />
+            </Field>
+          </div>
+
+          <div className="space-y-2 border-t border-line pt-3">
+            <Field
+              label="Address or Google Maps link"
+              htmlFor="q-address"
+              hint="Paste a Google Maps URL with coordinates, type an address and click Locate, or capture GPS."
+            >
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  id="q-address"
+                  className="min-w-[200px] flex-1"
+                  placeholder="123 Main St or Google Maps link"
+                  value={form.address}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const coords = extractCoordsFromMapsUrl(val);
+                    if (coords) {
+                      setForm({
+                        ...form,
+                        address: val,
+                        lat: coords.lat.toFixed(6),
+                        lng: coords.lng.toFixed(6),
+                      });
+                      onNotify("Coordinates extracted");
+                    } else {
+                      setForm({ ...form, address: val });
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={locating}
+                  onClick={() => void geocode()}
+                >
+                  {locating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <MapPin className="h-3.5 w-3.5" />
+                  )}
+                  Locate
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={locating}
+                  onClick={captureGpsLocation}
+                >
+                  <Crosshair className="h-3.5 w-3.5" /> Use GPS
+                </Button>
+              </div>
+            </Field>
+
             {form.lat && form.lng && (
-              <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+              <div className="flex items-center justify-between rounded-md border border-mint-border bg-mint-soft px-3 py-1.5 text-xs text-mint-ink">
                 <span className="tabular-nums">
-                  Pinned coordinates: <strong>{Number(form.lat).toFixed(4)}, {Number(form.lng).toFixed(4)}</strong>
+                  Pinned coordinates:{" "}
+                  <strong>
+                    {Number(form.lat).toFixed(4)}, {Number(form.lng).toFixed(4)}
+                  </strong>
                 </span>
                 <button
                   type="button"
-                  className="underline hover:opacity-80"
+                  className="font-medium underline hover:opacity-80 cursor-pointer"
                   onClick={() => setForm((f) => ({ ...f, lat: "", lng: "" }))}
                 >
                   Clear
@@ -363,118 +1002,69 @@ export function ManagerConsolePage({
             )}
           </div>
         </form>
-      )}
+      </Dialog>
 
-      {isLoading && <LoadingState label="Loading queues…" />}
-      {error && <ErrorBanner message={error instanceof Error ? error.message : "Failed to load queues"} />}
+      {/* Adjust Expected Time Dialog */}
+      <Dialog
+        open={Boolean(timeTarget)}
+        onClose={() => setTimeTarget(null)}
+        title={`Adjust expected time · ${timeTarget?.ticket.ticketNumber ?? ""}`}
+        description={`Override service duration for ${timeTarget?.ticket.customerName ?? "this ticket"}.`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setTimeTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              loading={updateTimeMutation.isPending}
+              onClick={() => updateTimeMutation.mutate()}
+            >
+              Update time
+            </Button>
+          </>
+        }
+      >
+        <Field label="Expected service minutes" htmlFor="ticket-expected-mins">
+          <Input
+            id="ticket-expected-mins"
+            type="number"
+            min={1}
+            max={480}
+            value={expectedMinutesInput}
+            onChange={(e) => setExpectedMinutesInput(Number(e.target.value))}
+          />
+        </Field>
+      </Dialog>
 
-      {!isLoading && !error && queues.length === 0 && (
-        <EmptyState
-          title="No queues yet"
-          description="Create your first queue to start issuing live tickets."
-          action={<Button size="sm" onClick={() => setShowCreate(true)}><Plus className="h-3.5 w-3.5" /> New queue</Button>}
-        />
-      )}
-
-      <div className="space-y-4">
-        {queues.map((q) => {
-          const pred = predictions[q.id];
-          return (
-            <section key={q.id} className="rounded-lg border border-line bg-surface">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-semibold text-ink">{q.name}</h2>
-                    <StatusBadge status={q.status} />
-                  </div>
-                  <div className="mt-0.5 text-xs text-ink-muted tabular-nums">
-                    {q.category} · {q.waitingCount} active · {q.totalServed} served · ~{q.avgServiceTimeMinutes} min avg
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" disabled={q.waitingCount === 0} onClick={() => callNextMutation.mutate(q.id)}>
-                    Call next
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => void runPrediction(q)}>
-                    <Sparkles className="h-3.5 w-3.5" /> Wait estimate
-                  </Button>
-                  {q.status === "open" ? (
-                    <Button size="sm" variant="secondary" onClick={() => statusMutation.mutate({ id: q.id, status: "paused" })}>
-                      <Pause className="h-3.5 w-3.5" /> Pause
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="secondary" onClick={() => statusMutation.mutate({ id: q.id, status: "open" })}>
-                      <Play className="h-3.5 w-3.5" /> Resume
-                    </Button>
-                  )}
-                  <Button size="sm" variant="secondary" onClick={() => statusMutation.mutate({ id: q.id, status: "closed" })}>
-                    <X className="h-3.5 w-3.5" /> Close
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => deleteMutation.mutate(q.id)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-
-              {pred && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-accent-soft px-4 py-2 text-xs text-accent tabular-nums">
-                  <span>
-                    Estimated clear time: <strong>{pred.predictedWaitMinutes} min</strong> · Suggested staff: <strong>{pred.recommendedStaff}</strong> · Demand: <strong className="uppercase">{pred.demandLevel}</strong>
-                  </span>
-                  <span className="opacity-80">Source: {pred.modelName}</span>
-                </div>
-              )}
-
-              {q.activeTickets.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-ink-subtle">No active tickets in this queue.</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-line bg-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
-                      <tr>
-                        <th className="px-4 py-2">Ticket</th>
-                        <th className="px-4 py-2">Customer</th>
-                        <th className="px-4 py-2">Status</th>
-                        <th className="px-4 py-2">Est. wait</th>
-                        <th className="px-4 py-2 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {q.activeTickets.map((t, idx) => (
-                        <tr key={t.id} className="hover:bg-canvas">
-                          <td className="px-4 py-2.5 font-semibold text-ink tabular-nums">{t.ticketNumber}</td>
-                          <td className="px-4 py-2.5">
-                            <div className="text-ink">{t.customerName}</div>
-                            {t.note && <div className="text-xs text-ink-subtle">{t.note}</div>}
-                          </td>
-                          <td className="px-4 py-2.5"><StatusBadge status={t.status} /></td>
-                          <td className="px-4 py-2.5 text-xs text-ink-muted tabular-nums">{t.estimatedWaitMinutes} min</td>
-                          <td className="px-4 py-2.5">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button size="sm" variant="ghost" title="Move up" disabled={idx === 0} onClick={() => moveTicket(q, idx, -1)}>
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button size="sm" variant="ghost" title="Move down" disabled={idx === q.activeTickets.length - 1} onClick={() => moveTicket(q, idx, 1)}>
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button size="sm" onClick={() => ticketActionMutation.mutate({ queueId: q.id, ticketId: t.id, action: "serve" })}>
-                                <Check className="h-3.5 w-3.5" /> Serve
-                              </Button>
-                              <Button size="sm" variant="secondary" onClick={() => ticketActionMutation.mutate({ queueId: q.id, ticketId: t.id, action: "skip" })}>
-                                <SkipForward className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
+      {/* Delete Queue Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={`Delete "${deleteTarget?.name ?? ""}"?`}
+        description="This permanently removes the queue and stops accepting tickets. Active customers will lose their place in line."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              loading={deleteMutation.isPending}
+              onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete queue
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-ink-muted">
+          If you only want to stop new customers temporarily, consider pausing the queue instead.
+        </p>
+      </Dialog>
     </div>
   );
 }

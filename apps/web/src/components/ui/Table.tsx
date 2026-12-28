@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export function Table({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="w-full max-w-full overflow-x-auto">
       <table className={`w-full text-left text-sm ${className}`}>{children}</table>
     </div>
   );

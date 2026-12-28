@@ -1,42 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser, QueueCategory, QueueView, TicketView } from "@queuesys/contracts";
-import { Clock, ExternalLink, MapPin, Search, Users } from "lucide-react";
-import { apiRequest } from "../api/client";
 import {
+  ArrowRight,
+  Clock,
+  Compass,
+  ExternalLink,
+  MapPin,
+  Search,
+  Ticket,
+  Users,
+} from "lucide-react";
+import { apiRequest } from "../api/client";
+import { getGoogleMapsUrl, haversineKm } from "../utils/format";
+import {
+  Badge,
   Button,
+  Card,
+  CardContent,
+  CardFooter,
   EmptyState,
   ErrorBanner,
   Input,
-  LoadingState,
   PageHeader,
   Select,
+  Skeleton,
   StatusBadge,
 } from "../components/ui";
 
 const CATEGORIES: QueueCategory[] = ["Restaurant", "Hospital", "Bank", "Retail", "Event", "Other"];
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function getGoogleMapsUrl(location: QueueView["location"]): string | null {
-  if (location.lat !== null && location.lng !== null) {
-    return `https://www.google.com/maps/search/?api=1&query=${location.lat},${location.lng}`;
-  }
-  if (location.address?.trim()) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.address.trim())}`;
-  }
-  return null;
-}
 
 type SortOption = "recent" | "name-asc" | "name-desc" | "nearest" | "shortest-wait";
 
@@ -108,10 +101,14 @@ export function CustomerDiscoverPage({
     onError: (err) => onNotify(err instanceof Error ? err.message : "Could not leave queue"),
   });
 
+  const allQueues = useMemo(() => data?.queues ?? [], [data?.queues]);
+  const myActiveTicketsCount = allQueues.filter((q) =>
+    q.activeTickets.some((t) => t.customerUserId === user.id),
+  ).length;
+
   const queues = useMemo(() => {
-    const list = data?.queues ?? [];
     const qLower = search.trim().toLowerCase();
-    const filtered = list.filter((q) => {
+    const filtered = allQueues.filter((q) => {
       const matchesSearch =
         !qLower ||
         q.name.toLowerCase().includes(qLower) ||
@@ -154,61 +151,128 @@ export function CustomerDiscoverPage({
     return [...filtered].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-  }, [data, search, category, sortBy, userLoc]);
+  }, [allQueues, search, category, sortBy, userLoc]);
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Discover Queues"
-        description="Join lines remotely and arrive when it's your turn."
+        description="Browse live lines nearby, check wait estimates, and join remotely."
+        actions={
+          myActiveTicketsCount > 0 && (
+            <Link to="/my-tickets">
+              <Button variant="secondary" size="sm">
+                <Ticket className="h-3.5 w-3.5 text-accent" />
+                My tickets ({myActiveTicketsCount})
+                <ArrowRight className="h-3 w-3" />
+              </Button>
+            </Link>
+          )
+        }
       />
 
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-subtle" />
-          <Input
-            className="pl-9"
-            placeholder="Search by queue or business name…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {/* Search & Sort Controls */}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-subtle" />
+            <Input
+              className="pl-9"
+              placeholder="Search by queue, business, or address…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Select
+            className="sm:w-48"
+            aria-label="Sort queues"
+            value={sortBy}
+            onChange={(e) => {
+              const next = e.target.value as SortOption;
+              setSortBy(next);
+              if (next === "nearest" && !userLoc) {
+                requestLocation(true);
+              }
+            }}
+          >
+            <option value="recent">Sort: Recent</option>
+            <option value="name-asc">Sort: A → Z</option>
+            <option value="name-desc">Sort: Z → A</option>
+            <option value="nearest">Sort: Nearest</option>
+            <option value="shortest-wait">Sort: Shortest wait</option>
+          </Select>
         </div>
-        <Select className="sm:w-44" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="All">All categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </Select>
-        <Select
-          className="sm:w-44"
-          value={sortBy}
-          onChange={(e) => {
-            const next = e.target.value as SortOption;
-            setSortBy(next);
-            if (next === "nearest" && !userLoc) {
-              requestLocation(true);
-            }
-          }}
-        >
-          <option value="recent">Sort: Recent</option>
-          <option value="name-asc">Sort: A → Z</option>
-          <option value="name-desc">Sort: Z → A</option>
-          <option value="nearest">Sort: Nearest</option>
-          <option value="shortest-wait">Sort: Shortest wait</option>
-        </Select>
+
+        {/* Mobile-friendly Category Filter Chips */}
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {["All", ...CATEGORIES].map((cat) => {
+            const active = category === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "border-ink bg-ink text-white"
+                    : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink"
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {isLoading && <LoadingState label="Finding open queues…" />}
-      {error && <ErrorBanner message={error instanceof Error ? error.message : "Failed to load queues"} />}
+      {/* Loading Skeletons */}
+      {isLoading && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i}>
+              <CardContent className="space-y-3">
+                <div className="flex justify-between">
+                  <Skeleton className="h-5 w-40" />
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                </div>
+                <Skeleton className="h-3 w-52" />
+                <Skeleton className="h-9 w-full" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
-      {!isLoading && !error && queues.length === 0 && (
-        <EmptyState
-          title="No queues match your search"
-          description="Try clearing your filters or check back shortly."
+      {error && (
+        <ErrorBanner
+          message={error instanceof Error ? error.message : "Failed to load queues"}
         />
       )}
 
-      {!isLoading && queues.length > 0 && (
+      {!isLoading && !error && queues.length === 0 && (
+        <EmptyState
+          icon={<Compass className="h-5 w-5" />}
+          title="No queues match your search"
+          description="Try clearing your search or category filter, or check back shortly for newly opened queues."
+          action={
+            (search || category !== "All") && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setCategory("All");
+                }}
+              >
+                Clear filters
+              </Button>
+            )
+          }
+        />
+      )}
+
+      {/* Queue Grid */}
+      {!isLoading && !error && queues.length > 0 && (
         <div className="grid gap-4 md:grid-cols-2">
           {queues.map((q) => {
             const myTicket = q.activeTickets.find((t) => t.customerUserId === user.id);
@@ -216,94 +280,145 @@ export function CustomerDiscoverPage({
               userLoc && q.location.lat !== null && q.location.lng !== null
                 ? haversineKm(userLoc.lat, userLoc.lng, q.location.lat, q.location.lng).toFixed(1)
                 : null;
+            const mapsUrl = getGoogleMapsUrl(q.location);
+            const capPct =
+              q.maxCapacity && q.maxCapacity > 0
+                ? Math.min(100, Math.round((q.waitingCount / q.maxCapacity) * 100))
+                : null;
+            const isFull = q.maxCapacity !== null && q.waitingCount >= q.maxCapacity;
 
             return (
-              <article key={q.id} className="flex flex-col rounded-lg border border-line bg-surface">
+              <Card
+                key={q.id}
+                className={`flex flex-col overflow-hidden transition-colors hover:border-line-strong ${
+                  myTicket ? "ring-1 ring-accent/30 border-accent-border" : ""
+                }`}
+              >
                 <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3.5">
                   <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold text-ink">{q.name}</h2>
-                    <div className="mt-0.5 text-xs text-ink-muted">
-                      {q.tenantName} · {q.category}
-                      {dist && ` · ${dist} km away`}
+                    <h2 className="truncate text-[15px] font-semibold text-ink">{q.name}</h2>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+                      <span className="truncate">{q.tenantName}</span>
+                      <span>·</span>
+                      <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
+                        {q.category}
+                      </Badge>
                     </div>
                   </div>
                   <StatusBadge status={q.status} />
                 </div>
 
-                <div className="flex-1 space-y-3 px-4 py-3.5">
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-ink-muted tabular-nums">
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" /> {q.waitingCount} in line
+                <CardContent className="flex-1 space-y-3">
+                  {/* Live Metrics Row */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5 text-ink-subtle" />
+                      <strong className="text-ink">{q.waitingCount}</strong> waiting
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" /> ~{q.avgServiceTimeMinutes} min avg
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-ink-subtle" />
+                      ~{q.avgServiceTimeMinutes} min/person
                     </span>
-                    {q.maxCapacity !== null && <span>Cap {q.maxCapacity}</span>}
+                    {q.maxCapacity !== null && (
+                      <span className="text-ink-subtle">Cap {q.maxCapacity}</span>
+                    )}
                   </div>
 
-                  {(() => {
-                    const mapsUrl = getGoogleMapsUrl(q.location);
-                    if (!mapsUrl) return null;
-                    const label =
-                      q.location.address?.trim() ||
-                      `${q.location.lat!.toFixed(4)}, ${q.location.lng!.toFixed(4)}`;
-                    return (
-                      <a
-                        href={mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-accent hover:underline"
-                        title="Open location in Google Maps"
-                      >
-                        <MapPin className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{label}</span>
-                        {dist && <span className="shrink-0 text-ink-subtle tabular-nums">· {dist} km</span>}
-                        <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
-                      </a>
-                    );
-                  })()}
+                  {/* Capacity Bar */}
+                  {capPct !== null && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          capPct >= 90 ? "bg-red-500" : capPct >= 75 ? "bg-amber-500" : "bg-mint"
+                        }`}
+                        style={{ width: `${capPct}%` }}
+                      />
+                    </div>
+                  )}
 
+                  {/* Google Maps Location Link */}
+                  {mapsUrl && (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-accent hover:underline"
+                      title="Open location in Google Maps"
+                    >
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {q.location.address?.trim() ||
+                          `${q.location.lat!.toFixed(4)}, ${q.location.lng!.toFixed(4)}`}
+                      </span>
+                      {dist && (
+                        <span className="shrink-0 text-ink-subtle tabular-nums">· {dist} km</span>
+                      )}
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                    </a>
+                  )}
+
+                  {/* Active Ticket Highlight or Note Input */}
                   {myTicket ? (
-                    <div className="rounded-md border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs text-accent">
-                      <div className="flex items-center justify-between font-semibold">
-                        <span className="tabular-nums">Ticket {myTicket.ticketNumber}</span>
+                    <div className="rounded-md border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-accent tabular-nums">
+                          Ticket {myTicket.ticketNumber}
+                        </span>
                         <StatusBadge status={myTicket.status} />
                       </div>
-                      <div className="mt-1 tabular-nums">
-                        Position #{myTicket.position} · Estimated wait ~{myTicket.estimatedWaitMinutes} min
+                      <div className="mt-1 text-ink-muted tabular-nums">
+                        Position <strong className="text-ink">#{myTicket.position ?? "—"}</strong> ·
+                        Estimated wait{" "}
+                        <strong className="text-ink">~{myTicket.estimatedWaitMinutes} min</strong>
                       </div>
                     </div>
                   ) : (
                     <Input
-                      placeholder="Optional note (e.g. party of 2)"
+                      placeholder="Optional note (e.g. party of 2, prescription pickup)"
                       value={notes[q.id] ?? ""}
                       onChange={(e) => setNotes((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                      disabled={q.status !== "open"}
+                      disabled={q.status !== "open" || isFull}
                     />
                   )}
-                </div>
+                </CardContent>
 
-                <div className="border-t border-line bg-canvas px-4 py-2.5">
+                <CardFooter className="flex items-center justify-between gap-2">
                   {myTicket ? (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={leaveMutation.isPending}
-                      onClick={() => leaveMutation.mutate({ queueId: q.id, ticketId: myTicket.id })}
-                    >
-                      Leave queue
-                    </Button>
+                    <>
+                      <Link
+                        to="/my-tickets"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                      >
+                        View ticket pass <ArrowRight className="h-3 w-3" />
+                      </Link>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        loading={leaveMutation.isPending}
+                        onClick={() => leaveMutation.mutate({ queueId: q.id, ticketId: myTicket.id })}
+                      >
+                        Leave queue
+                      </Button>
+                    </>
                   ) : (
-                    <Button
-                      size="sm"
-                      disabled={q.status !== "open" || joinMutation.isPending}
-                      onClick={() => joinMutation.mutate({ queueId: q.id, note: notes[q.id] ?? "" })}
-                    >
-                      {q.status === "open" ? "Join queue" : `Queue ${q.status}`}
-                    </Button>
+                    <>
+                      <span className="text-[11px] text-ink-subtle tabular-nums">
+                        Est. wait ~{Math.max(0, q.waitingCount) * q.avgServiceTimeMinutes} min
+                      </span>
+                      <Button
+                        size="sm"
+                        loading={joinMutation.isPending}
+                        disabled={q.status !== "open" || isFull}
+                        onClick={() =>
+                          joinMutation.mutate({ queueId: q.id, note: notes[q.id] ?? "" })
+                        }
+                      >
+                        {isFull ? "Queue full" : q.status === "open" ? "Join queue" : `Queue ${q.status}`}
+                      </Button>
+                    </>
                   )}
-                </div>
-              </article>
+                </CardFooter>
+              </Card>
             );
           })}
         </div>

@@ -1,21 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PublicUser, QueueView } from "@queuesys/contracts";
-import {
-  BarChart3,
-  Compass,
-  Headphones,
-  LayoutGrid,
-  LogOut,
-  Shield,
-  Ticket,
-  Wifi,
-  WifiOff,
-} from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { PublicUser } from "@queuesys/contracts";
 import { apiRequest, fetchCurrentUser, getAccessToken, setAccessToken } from "./api/client";
-import { useQueueSocket } from "./hooks/useQueueSocket";
-import { Button, LoadingState, QueueSysLogo, SidebarNav, Toast } from "./components/ui";
+import { LoadingState, Toast } from "./components/ui";
+import { AppShell } from "./components/app/AppShell";
 import { LandingPage } from "./pages/LandingPage";
 import {
   ForgotPasswordPage,
@@ -28,184 +17,15 @@ import { CustomerDiscoverPage } from "./pages/CustomerDiscoverPage";
 import { MyTicketsPage } from "./pages/MyTicketsPage";
 import { ManagerConsolePage } from "./pages/ManagerConsolePage";
 import { StaffCounterPage } from "./pages/StaffCounterPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { AdminPage } from "./pages/AdminPage";
 
+const OwnerOverviewPage = lazy(() =>
+  import("./pages/OwnerOverviewPage").then((m) => ({ default: m.OwnerOverviewPage })),
+);
 const AnalyticsPage = lazy(() =>
   import("./pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })),
 );
-
-function AppShell({
-  user,
-  accessToken,
-  onSignOut,
-  onUserUpdated,
-  onNotify,
-}: {
-  user: PublicUser;
-  accessToken: string | null;
-  onSignOut: () => void;
-  onUserUpdated: (user: PublicUser, token: string) => void;
-  onNotify: (msg: string) => void;
-}) {
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [connected, setConnected] = useState(false);
-  const [upgrading, setUpgrading] = useState(false);
-
-  const handleUpgradeToBusiness = async () => {
-    const businessName = window.prompt("Enter your business name:", `${user.name}'s Business`);
-    if (businessName === null) return;
-    setUpgrading(true);
-    try {
-      const data = await apiRequest<{ accessToken: string; user: PublicUser }>(
-        "/auth/upgrade-to-business",
-        {
-          method: "POST",
-          body: JSON.stringify({ businessName }),
-        },
-      );
-      setAccessToken(data.accessToken);
-      onUserUpdated(data.user, data.accessToken);
-      void qc.invalidateQueries({ queryKey: ["queues"] });
-      onNotify("Switched to Business Owner account!");
-      navigate("/manage");
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Could not upgrade account");
-    } finally {
-      setUpgrading(false);
-    }
-  };
-
-  const queuesQuery = useQuery({
-    queryKey: ["queues"],
-    queryFn: () => apiRequest<{ queues: QueueView[] }>("/queues"),
-  });
-
-  const queueIds = (queuesQuery.data?.queues ?? []).map((q) => q.id);
-
-  useQueueSocket({
-    accessToken,
-    tenantId: user.activeTenantId,
-    queueIds,
-    onQueueUpdated: () => {
-      void qc.invalidateQueries({ queryKey: ["queues"] });
-      void qc.invalidateQueries({ queryKey: ["my-tickets"] });
-      void qc.invalidateQueries({ queryKey: ["analytics"] });
-    },
-    onQueueDeleted: () => {
-      void qc.invalidateQueries({ queryKey: ["queues"] });
-      void qc.invalidateQueries({ queryKey: ["my-tickets"] });
-    },
-    onCatalogChanged: () => {
-      void qc.invalidateQueries({ queryKey: ["queues"] });
-      void qc.invalidateQueries({ queryKey: ["my-tickets"] });
-    },
-    onNotification: (n) => onNotify(`${n.title}: ${n.message}`),
-    onReconnect: () => {
-      void qc.invalidateQueries({ queryKey: ["queues"] });
-      void qc.invalidateQueries({ queryKey: ["my-tickets"] });
-    },
-    onConnectionChange: setConnected,
-  });
-
-  const isBusiness = user.role === "owner" || user.role === "manager" || user.role === "staff";
-  const isAdmin = user.role === "platform_admin";
-
-  const navItems = [
-    ...(isBusiness
-      ? [
-          { to: "/manage", label: "Live Queues", icon: LayoutGrid },
-          { to: "/staff", label: "Staff Counter", icon: Headphones },
-          { to: "/analytics", label: "Analytics", icon: BarChart3 },
-        ]
-      : []),
-    ...(isAdmin ? [{ to: "/admin", label: "Admin", icon: Shield }] : []),
-    { to: "/discover", label: "Discover", icon: Compass },
-    { to: "/my-tickets", label: "My Tickets", icon: Ticket },
-  ];
-
-  const defaultRoute = isAdmin ? "/admin" : user.role === "staff" ? "/staff" : isBusiness ? "/manage" : "/discover";
-
-  return (
-    <div className="flex min-h-screen flex-col bg-canvas md:flex-row">
-      <aside className="border-b border-line bg-surface md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between px-4 py-3.5 md:border-b md:border-line">
-          <QueueSysLogo size="sm" />
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                connected ? "bg-mint-soft text-mint-ink" : "bg-subtle text-ink-subtle"
-              }`}
-            >
-              {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-              {connected ? "Live" : "Sync"}
-            </span>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label="Sign out"
-              className="inline-flex items-center justify-center rounded-md border border-line-strong bg-surface p-1.5 text-ink-muted hover:bg-subtle md:hidden"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <SidebarNav items={navItems} />
-
-        <div className="hidden border-t border-line p-3 md:block">
-          <div className="mb-2">
-            <div className="truncate text-xs font-semibold text-ink">{user.name}</div>
-            <div className="truncate text-[11px] uppercase text-ink-subtle">
-              {user.role.replace("_", " ")}
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            {user.role === "customer" && (
-              <Button
-                variant="primary"
-                size="sm"
-                className="w-full"
-                disabled={upgrading}
-                onClick={() => void handleUpgradeToBusiness()}
-              >
-                {upgrading ? "Setting up…" : "Create a business"}
-              </Button>
-            )}
-            <Button variant="secondary" size="sm" className="w-full" onClick={onSignOut}>
-              <LogOut className="h-3.5 w-3.5" /> Sign out
-            </Button>
-          </div>
-        </div>
-      </aside>
-
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl">
-          <Routes>
-            <Route path="/discover" element={<CustomerDiscoverPage user={user} onNotify={onNotify} />} />
-            <Route path="/my-tickets" element={<MyTicketsPage onNotify={onNotify} />} />
-            {isBusiness && (
-              <>
-                <Route path="/manage" element={<ManagerConsolePage user={user} onNotify={onNotify} />} />
-                <Route path="/staff" element={<StaffCounterPage user={user} onNotify={onNotify} />} />
-                <Route
-                  path="/analytics"
-                  element={
-                    <Suspense fallback={<LoadingState label="Loading analytics…" />}>
-                      <AnalyticsPage onNotify={onNotify} />
-                    </Suspense>
-                  }
-                />
-              </>
-            )}
-            {isAdmin && <Route path="/admin" element={<AdminPage />} />}
-            <Route path="*" element={<Navigate to={defaultRoute} replace />} />
-          </Routes>
-        </div>
-      </main>
-    </div>
-  );
-}
 
 export default function App() {
   const navigate = useNavigate();
@@ -241,12 +61,7 @@ export default function App() {
     setToken(nextToken);
   };
 
-  const handleSignOut = async () => {
-    try {
-      await apiRequest("/auth/logout", { method: "POST" });
-    } catch {
-      // Ignore sign-out errors
-    }
+  const clearSessionAndRedirect = () => {
     setAccessToken(null);
     setToken(null);
     setUser(null);
@@ -254,8 +69,35 @@ export default function App() {
     navigate("/login");
   };
 
+  const handleSignOut = async () => {
+    try {
+      await apiRequest("/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore sign-out errors
+    }
+    clearSessionAndRedirect();
+  };
+
+  const handleSignOutAll = async () => {
+    try {
+      await apiRequest("/auth/logout-all", { method: "POST" });
+      notify("Signed out from all devices");
+    } catch {
+      // Ignore errors and clear local session
+    }
+    clearSessionAndRedirect();
+  };
+
   if (booting) {
-    const publicPaths = ["/", "/welcome", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email"];
+    const publicPaths = [
+      "/",
+      "/welcome",
+      "/login",
+      "/register",
+      "/forgot-password",
+      "/reset-password",
+      "/verify-email",
+    ];
     if (!publicPaths.includes(window.location.pathname)) {
       return (
         <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
@@ -265,9 +107,20 @@ export default function App() {
     }
   }
 
+  const isOwnerOrManager = user?.role === "owner" || user?.role === "manager";
+  const isBusiness = isOwnerOrManager || user?.role === "staff";
+  const isAdmin = user?.role === "platform_admin";
+  const defaultRoute = isAdmin
+    ? "/admin"
+    : user?.role === "staff"
+      ? "/staff"
+      : isOwnerOrManager
+        ? "/overview"
+        : "/discover";
+
   return (
     <>
-      {toast && <Toast message={toast} />}
+      {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
 
       {!user ? (
         <Routes>
@@ -285,9 +138,61 @@ export default function App() {
           user={user}
           accessToken={token}
           onSignOut={() => void handleSignOut()}
+          onSignOutAll={() => void handleSignOutAll()}
           onUserUpdated={handleAuth}
           onNotify={notify}
-        />
+        >
+          <Routes>
+            <Route
+              path="/discover"
+              element={<CustomerDiscoverPage user={user} onNotify={notify} />}
+            />
+            <Route path="/my-tickets" element={<MyTicketsPage onNotify={notify} />} />
+            <Route
+              path="/settings"
+              element={
+                <SettingsPage
+                  user={user}
+                  onSignOut={() => void handleSignOut()}
+                  onSignOutAll={() => void handleSignOutAll()}
+                  onNotify={notify}
+                />
+              }
+            />
+            {isOwnerOrManager && (
+              <Route
+                path="/overview"
+                element={
+                  <Suspense fallback={<LoadingState label="Loading overview…" />}>
+                    <OwnerOverviewPage user={user} />
+                  </Suspense>
+                }
+              />
+            )}
+            {isBusiness && (
+              <>
+                <Route
+                  path="/manage"
+                  element={<ManagerConsolePage user={user} onNotify={notify} />}
+                />
+                <Route
+                  path="/staff"
+                  element={<StaffCounterPage user={user} onNotify={notify} />}
+                />
+                <Route
+                  path="/analytics"
+                  element={
+                    <Suspense fallback={<LoadingState label="Loading analytics…" />}>
+                      <AnalyticsPage onNotify={notify} />
+                    </Suspense>
+                  }
+                />
+              </>
+            )}
+            {isAdmin && <Route path="/admin" element={<AdminPage />} />}
+            <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+          </Routes>
+        </AppShell>
       )}
     </>
   );

@@ -1,7 +1,29 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueueStatus, TicketView } from "@queuesys/contracts";
+import { Clock, Compass, LogOut, Ticket } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { Button, EmptyState, ErrorBanner, LoadingState, PageHeader, StatusBadge } from "../components/ui";
+import { formatWaitSince } from "../utils/format";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Dialog,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Skeleton,
+  StatusBadge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "../components/ui";
 
 type MyTicketItem = TicketView & {
   queueName: string;
@@ -11,6 +33,8 @@ type MyTicketItem = TicketView & {
 
 export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void }) {
   const qc = useQueryClient();
+  const [leaveTarget, setLeaveTarget] = useState<MyTicketItem | null>(null);
+
   const { data, isLoading, error } = useQuery({
     queryKey: ["my-tickets"],
     queryFn: () => apiRequest<{ tickets: MyTicketItem[] }>("/queues/my-tickets"),
@@ -20,10 +44,12 @@ export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void })
     mutationFn: ({ queueId, ticketId }: { queueId: string; ticketId: string }) =>
       apiRequest(`/queues/${queueId}/tickets/${ticketId}/leave`, { method: "POST" }),
     onSuccess: () => {
-      onNotify("Ticket cancelled");
+      setLeaveTarget(null);
+      onNotify("Left queue");
       void qc.invalidateQueries({ queryKey: ["my-tickets"] });
       void qc.invalidateQueries({ queryKey: ["queues"] });
     },
+    onError: (err) => onNotify(err instanceof Error ? err.message : "Could not leave queue"),
   });
 
   const tickets = data?.tickets ?? [];
@@ -31,79 +57,226 @@ export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void })
   const history = tickets.filter((t) => !["waiting", "called", "serving"].includes(t.status));
 
   return (
-    <div>
-      <PageHeader title="My Tickets" description="Track your active place in line and past visits." />
+    <div className="space-y-6">
+      <PageHeader
+        title="My Tickets"
+        description="Your live digital tickets update automatically as the line moves."
+        actions={
+          <Link to="/discover">
+            <Button variant="secondary" size="sm">
+              <Compass className="h-3.5 w-3.5" /> Browse queues
+            </Button>
+          </Link>
+        }
+      />
 
-      {isLoading && <LoadingState label="Loading tickets…" />}
-      {error && <ErrorBanner message={error instanceof Error ? error.message : "Failed to load tickets"} />}
+      {isLoading && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card>
+            <CardContent className="space-y-3">
+              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-10 w-36" />
+              <Skeleton className="h-8 w-full" />
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {error && (
+        <ErrorBanner
+          message={error instanceof Error ? error.message : "Failed to load tickets"}
+        />
+      )}
 
       {!isLoading && !error && (
         <div className="space-y-6">
-          <section>
-            <h2 className="mb-3 text-sm font-semibold text-ink">Active ({active.length})</h2>
+          {/* Active Passes */}
+          <section className="space-y-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-ink">Active tickets</h2>
+              <Badge tone={active.length > 0 ? "mint" : "neutral"} className="tabular-nums">
+                {active.length}
+              </Badge>
+            </div>
+
             {active.length === 0 ? (
-              <EmptyState title="No active tickets" description="Join a queue from Discover to get a live ticket." />
+              <EmptyState
+                icon={<Ticket className="h-5 w-5" />}
+                title="No active tickets"
+                description="Join a live queue from Discover to receive a ticket number and real-time wait estimate."
+                action={
+                  <Link to="/discover">
+                    <Button size="sm">
+                      <Compass className="h-3.5 w-3.5" /> Discover queues
+                    </Button>
+                  </Link>
+                }
+              />
             ) : (
-              <div className="grid gap-3 md:grid-cols-2">
-                {active.map((t) => (
-                  <div key={t.id} className="rounded-lg border border-line bg-surface p-4">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="text-lg font-semibold text-ink tabular-nums">{t.ticketNumber}</div>
-                        <div className="text-xs text-ink-muted">{t.queueName} · {t.tenantName}</div>
-                      </div>
-                      <StatusBadge status={t.status} />
-                    </div>
-                    <div className="mt-3 flex items-center justify-between text-xs text-ink-muted tabular-nums">
-                      <span>Position #{t.position ?? "—"} · Est. wait ~{t.estimatedWaitMinutes} min</span>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        disabled={leaveMutation.isPending}
-                        onClick={() => leaveMutation.mutate({ queueId: t.queueId, ticketId: t.id })}
+              <div className="grid gap-4 md:grid-cols-2">
+                {active.map((t) => {
+                  const isCalled = t.status === "called" || t.status === "serving";
+                  return (
+                    <Card
+                      key={t.id}
+                      className={`overflow-hidden ${
+                        isCalled ? "border-mint-border ring-1 ring-mint/30" : ""
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center justify-between gap-2 border-b px-4 py-2.5 text-xs ${
+                          isCalled
+                            ? "border-mint-border bg-mint-soft text-mint-ink font-semibold"
+                            : "border-line bg-canvas text-ink-muted"
+                        }`}
                       >
-                        Leave
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                        <span className="truncate">
+                          {isCalled ? "It's your turn — please proceed to the counter" : t.tenantName}
+                        </span>
+                        <StatusBadge status={t.status} />
+                      </div>
+
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+                              Ticket number
+                            </div>
+                            <div className="mt-1 font-mono text-4xl font-bold tracking-tight text-ink tabular-nums">
+                              {t.ticketNumber}
+                            </div>
+                            <div className="mt-1 text-sm font-medium text-ink">{t.queueName}</div>
+                            {isCalled && (
+                              <div className="text-xs text-ink-subtle">{t.tenantName}</div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-5 grid grid-cols-3 gap-2 rounded-md border border-line bg-canvas p-3 text-center">
+                          <div>
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
+                              Position
+                            </div>
+                            <div className="mt-0.5 text-base font-semibold text-ink tabular-nums">
+                              {t.position ? `#${t.position}` : "—"}
+                            </div>
+                          </div>
+                          <div className="border-x border-line">
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
+                              Est. wait
+                            </div>
+                            <div className="mt-0.5 text-base font-semibold text-ink tabular-nums">
+                              ~{t.estimatedWaitMinutes}m
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
+                              Elapsed
+                            </div>
+                            <div className="mt-0.5 text-base font-semibold text-ink tabular-nums">
+                              {formatWaitSince(t.joinedAt)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {t.note && (
+                          <div className="mt-3 text-xs text-ink-muted">
+                            <span className="font-medium text-ink">Note:</span> {t.note}
+                          </div>
+                        )}
+
+                        <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-ink-subtle tabular-nums">
+                            <Clock className="h-3 w-3" />
+                            Joined {new Date(t.joinedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => setLeaveTarget(t)}
+                          >
+                            <LogOut className="h-3.5 w-3.5" /> Leave queue
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             )}
           </section>
 
+          {/* Past Visits History */}
           {history.length > 0 && (
-            <section className="rounded-lg border border-line bg-surface">
-              <div className="border-b border-line px-4 py-3">
+            <Card>
+              <CardHeader>
                 <h2 className="text-sm font-semibold text-ink">History</h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line bg-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
-                    <tr>
-                      <th className="px-4 py-2.5">Ticket</th>
-                      <th className="px-4 py-2.5">Queue</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Joined</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {history.map((t) => (
-                      <tr key={t.id}>
-                        <td className="px-4 py-2.5 font-medium tabular-nums">{t.ticketNumber}</td>
-                        <td className="px-4 py-2.5 text-ink-muted">{t.queueName}</td>
-                        <td className="px-4 py-2.5"><StatusBadge status={t.status} /></td>
-                        <td className="px-4 py-2.5 text-xs text-ink-subtle tabular-nums">
-                          {new Date(t.joinedAt).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                <p className="text-xs text-ink-subtle">Your past queue tickets</p>
+              </CardHeader>
+              <Table>
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Ticket</TableHeaderCell>
+                    <TableHeaderCell>Queue</TableHeaderCell>
+                    <TableHeaderCell>Business</TableHeaderCell>
+                    <TableHeaderCell>Status</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Joined</TableHeaderCell>
+                  </tr>
+                </TableHead>
+                <TableBody>
+                  {history.map((t) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="font-mono text-xs font-semibold text-ink tabular-nums">
+                        {t.ticketNumber}
+                      </TableCell>
+                      <TableCell className="font-medium text-ink">{t.queueName}</TableCell>
+                      <TableCell className="text-ink-muted">{t.tenantName}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={t.status} />
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-ink-subtle tabular-nums">
+                        {new Date(t.joinedAt).toLocaleString()}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
           )}
         </div>
       )}
+
+      {/* Leave Queue Confirmation Dialog */}
+      <Dialog
+        open={Boolean(leaveTarget)}
+        onClose={() => setLeaveTarget(null)}
+        title={`Leave ${leaveTarget?.queueName ?? "queue"}?`}
+        description="You will give up your current position in line."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setLeaveTarget(null)}>
+              Keep ticket
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              loading={leaveMutation.isPending}
+              onClick={() =>
+                leaveTarget &&
+                leaveMutation.mutate({ queueId: leaveTarget.queueId, ticketId: leaveTarget.id })
+              }
+            >
+              Leave queue
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-ink-muted">
+          Ticket <strong className="font-mono text-ink">{leaveTarget?.ticketNumber}</strong> will be
+          cancelled and cannot be restored.
+        </p>
+      </Dialog>
     </div>
   );
 }

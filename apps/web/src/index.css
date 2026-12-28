@@ -108,15 +108,79 @@
   }
 }
 
+@keyframes qsPageIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes qsPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes qsDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes qsDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .animate-qs-fade-up {
   animation: qsFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-qs-page-in {
+  animation: qsPageIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-qs-pop-in {
+  animation: qsPopIn 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-qs-dialog-in {
+  animation: qsDialogIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-qs-drawer-in {
+  animation: qsDrawerIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .animate-qs-fade-up {
+  .animate-qs-fade-up,
+  .animate-qs-page-in,
+  .animate-qs-pop-in,
+  .animate-qs-dialog-in,
+  .animate-qs-drawer-in {
     animation: none;
   }
 }

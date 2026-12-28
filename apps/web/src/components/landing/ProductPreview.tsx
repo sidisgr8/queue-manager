@@ -159,7 +159,7 @@ export function ProductPreview() {
 
       {/* Content */}
       <div className="grid gap-0 lg:grid-cols-12">
-        <div className="p-4 sm:p-5 lg:col-span-8 lg:border-r lg:border-line">
+        <div className="min-w-0 p-4 sm:p-5 lg:col-span-8 lg:border-r lg:border-line">
           {tab === "manager" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -188,34 +188,34 @@ export function ProductPreview() {
                   All preview tickets served. Click <strong>Reset</strong> to run it again.
                 </div>
               ) : (
-                <div className="rounded-lg border border-line overflow-hidden">
+                <div className="w-full overflow-x-auto rounded-lg border border-line">
                   <Table>
                     <TableHead>
                       <tr>
-                        <TableHeaderCell>Ticket</TableHeaderCell>
-                        <TableHeaderCell>Visitor</TableHeaderCell>
+                        <TableHeaderCell className="px-2.5 sm:px-4">Ticket</TableHeaderCell>
+                        <TableHeaderCell className="px-2.5 sm:px-4">Visitor</TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell">Counter</TableHeaderCell>
-                        <TableHeaderCell>Status</TableHeaderCell>
-                        <TableHeaderCell className="text-right">Action</TableHeaderCell>
+                        <TableHeaderCell className="hidden sm:table-cell">Status</TableHeaderCell>
+                        <TableHeaderCell className="px-2.5 text-right sm:px-4">Action</TableHeaderCell>
                       </tr>
                     </TableHead>
                     <TableBody>
                       {activeTickets.map((t) => (
                         <TableRow key={t.id}>
-                          <TableCell className="font-mono text-xs font-semibold text-ink tabular-nums">
+                          <TableCell className="px-2.5 font-mono text-xs font-semibold text-ink tabular-nums sm:px-4">
                             {t.number}
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="px-2.5 sm:px-4">
                             <div className="text-xs font-medium text-ink">{t.name}</div>
                             <div className="text-[11px] text-ink-subtle">{t.note}</div>
                           </TableCell>
                           <TableCell className="hidden text-xs text-ink-muted sm:table-cell">
                             {t.counter}
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="hidden sm:table-cell">
                             <StatusBadge status={t.status} />
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="px-2.5 text-right sm:px-4">
                             <Button
                               size="sm"
                               variant={t.status === "called" ? "primary" : "secondary"}
@@ -341,7 +341,7 @@ export function ProductPreview() {
         </div>
 
         {/* Right activity rail */}
-        <div className="border-t border-line bg-canvas/70 p-4 sm:p-5 lg:col-span-4 lg:border-t-0">
+        <div className="min-w-0 border-t border-line bg-canvas/70 p-4 sm:p-5 lg:col-span-4 lg:border-t-0">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-ink">Live activity</span>
             <span className="h-1.5 w-1.5 rounded-full bg-mint" />
