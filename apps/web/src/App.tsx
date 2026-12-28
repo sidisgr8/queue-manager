@@ -1,10 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser, QueueView } from "@queuesys/contracts";
 import {
   BarChart3,
-  Bell,
   Compass,
   Headphones,
   LayoutGrid,
@@ -16,7 +15,8 @@ import {
 } from "lucide-react";
 import { apiRequest, fetchCurrentUser, getAccessToken, setAccessToken } from "./api/client";
 import { useQueueSocket } from "./hooks/useQueueSocket";
-import { Button, LoadingState } from "./components/ui";
+import { Button, LoadingState, QueueSysLogo, SidebarNav, Toast } from "./components/ui";
+import { LandingPage } from "./pages/LandingPage";
 import {
   ForgotPasswordPage,
   LoginPage,
@@ -130,14 +130,11 @@ function AppShell({
     <div className="flex min-h-screen flex-col bg-canvas md:flex-row">
       <aside className="border-b border-line bg-surface md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col md:border-b-0 md:border-r">
         <div className="flex items-center justify-between px-4 py-3.5 md:border-b md:border-line">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
-            <span className="h-2.5 w-2.5 rounded-[3px] bg-accent" />
-            QueueSys
-          </div>
+          <QueueSysLogo size="sm" />
           <div className="flex items-center gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                connected ? "bg-emerald-50 text-emerald-700" : "bg-subtle text-ink-subtle"
+                connected ? "bg-mint-soft text-mint-ink" : "bg-subtle text-ink-subtle"
               }`}
             >
               {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
@@ -154,24 +151,7 @@ function AppShell({
           </div>
         </div>
 
-        <nav className="no-scrollbar flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:space-y-0.5 md:p-2">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors md:text-sm ${
-                  isActive
-                    ? "bg-accent-soft text-accent"
-                    : "text-ink-muted hover:bg-subtle hover:text-ink"
-                }`
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+        <SidebarNav items={navItems} />
 
         <div className="hidden border-t border-line p-3 md:block">
           <div className="mb-2">
@@ -275,30 +255,30 @@ export default function App() {
   };
 
   if (booting) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-        <LoadingState label="Starting QueueSys…" />
-      </div>
-    );
+    const publicPaths = ["/", "/welcome", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email"];
+    if (!publicPaths.includes(window.location.pathname)) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+          <LoadingState label="Starting QueueSys…" />
+        </div>
+      );
+    }
   }
 
   return (
     <>
-      {toast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md bg-ink px-3.5 py-2.5 text-xs font-medium text-white shadow-sm">
-          <Bell className="h-3.5 w-3.5" />
-          {toast}
-        </div>
-      )}
+      {toast && <Toast message={toast} />}
 
       {!user ? (
         <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/welcome" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage onAuthenticated={handleAuth} />} />
           <Route path="/register" element={<RegisterPage onAuthenticated={handleAuth} />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       ) : (
         <AppShell
