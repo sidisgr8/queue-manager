@@ -59,12 +59,9 @@ function OAuthButtons({
   };
 
   return (
-    <div className="mt-5 space-y-2 border-t border-line pt-5">
+    <div className="mt-5 border-t border-line pt-5">
       <Button type="button" variant="secondary" className="w-full" onClick={() => void startOAuth("google")}>
         Continue with Google
-      </Button>
-      <Button type="button" variant="secondary" className="w-full" onClick={() => void startOAuth("microsoft")}>
-        Continue with Microsoft
       </Button>
     </div>
   );
