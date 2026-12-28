@@ -7,6 +7,7 @@ on:
     paths:
       - "packages/contracts/**"
       - "apps/api/**"
+      - "apps/web/**"
       - "apps/ai-service/**"
       - ".github/workflows/publish-images.yml"
 
@@ -20,6 +21,7 @@ jobs:
       ACR_SERVER: queuesysacr28004.azurecr.io
       ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
       ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+      API_URL: https://queuesys-api.victoriousmushroom-15f02926.centralindia.azurecontainerapps.io
     steps:
       - uses: actions/checkout@v4
 
@@ -52,3 +54,12 @@ jobs:
         run: |
           docker build -t "$ACR_SERVER/queuesys-ai:latest" apps/ai-service
           docker push "$ACR_SERVER/queuesys-ai:latest"
+
+      - name: Build & push Web image (Nginx)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          docker build -f apps/web/Dockerfile \
+            --build-arg "VITE_API_URL=$API_URL/api/v1" \
+            --build-arg "VITE_SOCKET_URL=$API_URL" \
+            -t "$ACR_SERVER/queuesys-web:latest" .
+          docker push "$ACR_SERVER/queuesys-web:latest"
