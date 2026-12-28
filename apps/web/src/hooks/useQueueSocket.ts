@@ -14,6 +14,7 @@ interface UseQueueSocketOptions {
   queueIds: string[];
   onQueueUpdated: (queue: QueueView) => void;
   onQueueDeleted: (queueId: string) => void;
+  onCatalogChanged?: () => void;
   onNotification: (notification: NotificationView) => void;
   onReconnect: () => void;
   onConnectionChange: (connected: boolean) => void;
@@ -25,6 +26,7 @@ export function useQueueSocket({
   queueIds,
   onQueueUpdated,
   onQueueDeleted,
+  onCatalogChanged,
   onNotification,
   onReconnect,
   onConnectionChange,
@@ -60,6 +62,7 @@ export function useQueueSocket({
     socket.on("disconnect", () => onConnectionChange(false));
     socket.on("queue:updated", ({ queue }) => onQueueUpdated(queue));
     socket.on("queue:deleted", ({ queueId }) => onQueueDeleted(queueId));
+    socket.on("catalog:changed", () => onCatalogChanged?.());
     socket.on("notification:new", ({ notification }) => onNotification(notification));
 
     return () => {

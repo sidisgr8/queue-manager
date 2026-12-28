@@ -96,6 +96,10 @@ function AppShell({
       void qc.invalidateQueries({ queryKey: ["queues"] });
       void qc.invalidateQueries({ queryKey: ["my-tickets"] });
     },
+    onCatalogChanged: () => {
+      void qc.invalidateQueries({ queryKey: ["queues"] });
+      void qc.invalidateQueries({ queryKey: ["my-tickets"] });
+    },
     onNotification: (n) => onNotify(`${n.title}: ${n.message}`),
     onReconnect: () => {
       void qc.invalidateQueries({ queryKey: ["queues"] });

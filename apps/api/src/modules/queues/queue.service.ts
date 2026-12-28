@@ -23,6 +23,7 @@ import { assertValidTicketTransition } from "./ticketStateMachine.js";
 export interface QueueRealtimeEmitter {
   emitQueueUpdated(queue: QueueView): void;
   emitQueueDeleted(queueId: string, tenantId: string): void;
+  emitCatalogChanged?(queueId: string, tenantId: string, action: "created" | "updated" | "deleted"): void;
   emitTicketUpdated(ticket: TicketView): void;
 }
 
@@ -286,6 +287,7 @@ export class QueueService {
 
     const view = toQueueView(queue, []);
     this.realtime?.emitQueueUpdated(view);
+    this.realtime?.emitCatalogChanged?.(view.id, view.tenantId, "created");
     return view;
   }
 
@@ -318,6 +320,7 @@ export class QueueService {
 
     const view = await this.getQueueView(queueId);
     this.realtime?.emitQueueUpdated(view);
+    this.realtime?.emitCatalogChanged?.(view.id, view.tenantId, "updated");
     return view;
   }
 
@@ -341,6 +344,7 @@ export class QueueService {
 
     const view = await this.getQueueView(queueId);
     this.realtime?.emitQueueUpdated(view);
+    this.realtime?.emitCatalogChanged?.(view.id, view.tenantId, "updated");
     return view;
   }
 

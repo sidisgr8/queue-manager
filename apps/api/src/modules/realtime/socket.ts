@@ -22,6 +22,7 @@ export interface RealtimeServer {
   io: SocketIOServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
   emitQueueUpdated(queue: QueueView): void;
   emitQueueDeleted(queueId: string, tenantId: string): void;
+  emitCatalogChanged(queueId: string, tenantId: string, action: "created" | "updated" | "deleted"): void;
   emitTicketUpdated(ticket: TicketView): void;
   emitNotification(userId: string, notification: NotificationView): void;
   close(): Promise<void>;
@@ -69,6 +70,7 @@ export function attachSocketServer(
   io.on("connection", (socket) => {
     const { sub: userId } = socket.data.auth;
     socket.join(`user:${userId}`);
+    socket.join("discovery");
 
     socket.on("queue:subscribe", (queueId, ack) => {
       if (typeof queueId === "string" && queueId.length > 0) {
@@ -113,6 +115,11 @@ export function attachSocketServer(
       io.to(`queue:${queueId}`)
         .to(`tenant:${tenantId}`)
         .emit("queue:deleted", { queueId, tenantId });
+      io.to("discovery").emit("catalog:changed", { queueId, tenantId, action: "deleted" });
+    },
+    emitCatalogChanged(queueId, tenantId, action) {
+      // Zero-PII broadcast so /discover refreshes automatically when queues are created/changed
+      io.to("discovery").emit("catalog:changed", { queueId, tenantId, action });
     },
     emitTicketUpdated(ticket) {
       io.to(`queue:${ticket.queueId}`)

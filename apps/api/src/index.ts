@@ -20,6 +20,7 @@ async function main() {
   queueService.setRealtimeEmitter({
     emitQueueUpdated: (q) => realtime.emitQueueUpdated(q),
     emitQueueDeleted: (id, tenantId) => realtime.emitQueueDeleted(id, tenantId),
+    emitCatalogChanged: (id, tenantId, action) => realtime.emitCatalogChanged(id, tenantId, action),
     emitTicketUpdated: (t) => realtime.emitTicketUpdated(t),
   });
   notificationService.setEmitter((userId, n) => realtime.emitNotification(userId, n));
