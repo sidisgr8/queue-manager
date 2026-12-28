@@ -28,6 +28,7 @@ export function createAuthRouter(
   router.post("/logout", controller.logout);
   router.post("/logout-all", authenticate, controller.logoutAll);
   router.get("/me", authenticate, controller.me);
+  router.post("/upgrade-to-business", authenticate, controller.upgradeToBusiness);
 
   router.post(
     "/verify-email",

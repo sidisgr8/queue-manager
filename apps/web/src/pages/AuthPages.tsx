@@ -32,10 +32,26 @@ function AuthFrame({
   );
 }
 
-function OAuthButtons({ onError }: { onError: (msg: string) => void }) {
+function OAuthButtons({
+  onError,
+  accountType,
+  businessName,
+}: {
+  onError: (msg: string) => void;
+  accountType?: "customer" | "business";
+  businessName?: string;
+}) {
   const startOAuth = async (provider: OAuthProvider) => {
     try {
-      const data = await apiRequest<OAuthStartResponse>(`/auth/oauth/${provider}/start`);
+      const params = new URLSearchParams();
+      if (accountType) params.set("accountType", accountType);
+      if (accountType === "business" && businessName?.trim()) {
+        params.set("businessName", businessName.trim());
+      }
+      const query = params.toString();
+      const data = await apiRequest<OAuthStartResponse>(
+        `/auth/oauth/${provider}/start${query ? `?${query}` : ""}`,
+      );
       window.location.href = data.authorizationUrl;
     } catch (err) {
       onError(err instanceof Error ? err.message : `${provider} sign-in unavailable`);
@@ -184,7 +200,7 @@ export function RegisterPage({ onAuthenticated }: { onAuthenticated: (user: Publ
           {busy ? "Creating…" : "Create account"} <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       </form>
-      <OAuthButtons onError={setError} />
+      <OAuthButtons onError={setError} accountType={accountType} businessName={businessName} />
       <p className="mt-5 text-center text-xs text-ink-muted">
         Already have an account?{" "}
         <Link to="/login" className="font-medium text-accent hover:underline">Sign in</Link>

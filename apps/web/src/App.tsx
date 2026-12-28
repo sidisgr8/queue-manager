@@ -38,15 +38,43 @@ function AppShell({
   user,
   accessToken,
   onSignOut,
+  onUserUpdated,
   onNotify,
 }: {
   user: PublicUser;
   accessToken: string | null;
   onSignOut: () => void;
+  onUserUpdated: (user: PublicUser, token: string) => void;
   onNotify: (msg: string) => void;
 }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [connected, setConnected] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+
+  const handleUpgradeToBusiness = async () => {
+    const businessName = window.prompt("Enter your business name:", `${user.name}'s Business`);
+    if (businessName === null) return;
+    setUpgrading(true);
+    try {
+      const data = await apiRequest<{ accessToken: string; user: PublicUser }>(
+        "/auth/upgrade-to-business",
+        {
+          method: "POST",
+          body: JSON.stringify({ businessName }),
+        },
+      );
+      setAccessToken(data.accessToken);
+      onUserUpdated(data.user, data.accessToken);
+      void qc.invalidateQueries({ queryKey: ["queues"] });
+      onNotify("Switched to Business Owner account!");
+      navigate("/manage");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Could not upgrade account");
+    } finally {
+      setUpgrading(false);
+    }
+  };
 
   const queuesQuery = useQuery({
     queryKey: ["queues"],
@@ -148,9 +176,22 @@ function AppShell({
               {user.role.replace("_", " ")}
             </div>
           </div>
-          <Button variant="secondary" size="sm" className="w-full" onClick={onSignOut}>
-            <LogOut className="h-3.5 w-3.5" /> Sign out
-          </Button>
+          <div className="space-y-1.5">
+            {user.role === "customer" && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full"
+                disabled={upgrading}
+                onClick={() => void handleUpgradeToBusiness()}
+              >
+                {upgrading ? "Setting up…" : "Create a business"}
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" className="w-full" onClick={onSignOut}>
+              <LogOut className="h-3.5 w-3.5" /> Sign out
+            </Button>
+          </div>
         </div>
       </aside>
 
@@ -256,7 +297,13 @@ export default function App() {
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       ) : (
-        <AppShell user={user} accessToken={token} onSignOut={() => void handleSignOut()} onNotify={notify} />
+        <AppShell
+          user={user}
+          accessToken={token}
+          onSignOut={() => void handleSignOut()}
+          onUserUpdated={handleAuth}
+          onNotify={notify}
+        />
       )}
     </>
   );

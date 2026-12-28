@@ -346,7 +346,11 @@ export class AuthService {
     });
   }
 
-  async handleOAuthLogin(profile: OAuthProfile, meta: SessionMeta): Promise<IssuedAuth> {
+  async handleOAuthLogin(
+    profile: OAuthProfile,
+    meta: SessionMeta,
+    options?: { accountType?: "customer" | "business"; businessName?: string },
+  ): Promise<IssuedAuth> {
     // 1. Check if this exact provider account is already linked
     let user = await UserModel.findOne({
       oauthAccounts: {
@@ -376,11 +380,12 @@ export class AuthService {
         await existingByEmail.save();
         user = existingByEmail;
       } else {
+        const isBusiness = options?.accountType === "business";
         user = await UserModel.create({
           email: profile.email,
           passwordHash: null,
           name: profile.name,
-          role: "customer",
+          role: isBusiness ? "owner" : "customer",
           emailVerified: profile.emailVerified,
           activeTenantId: null,
           oauthAccounts: [
@@ -392,6 +397,14 @@ export class AuthService {
             },
           ],
         });
+
+        if (isBusiness) {
+          const tenant = await createTenantWithOwner(user._id.toString(), {
+            name: options?.businessName || `${profile.name}'s Business`,
+          });
+          user.activeTenantId = new mongoose.Types.ObjectId(tenant.id);
+          await user.save();
+        }
       }
     }
 
@@ -402,6 +415,37 @@ export class AuthService {
       resourceType: "user",
       resourceId: user._id.toString(),
       metadata: { method: `oauth:${profile.provider}` },
+    });
+
+    return this.issueSession(user, meta);
+  }
+
+  async upgradeToBusiness(
+    userId: string,
+    businessName: string,
+    meta: SessionMeta,
+  ): Promise<IssuedAuth> {
+    const user = await UserModel.findById(userId);
+    if (!user) throw AppError.notFound("User not found");
+
+    if (user.activeTenantId && (user.role === "owner" || user.role === "manager" || user.role === "platform_admin")) {
+      return this.issueSession(user, meta);
+    }
+
+    const tenant = await createTenantWithOwner(user._id.toString(), {
+      name: businessName.trim() || `${user.name}'s Business`,
+    });
+    user.role = "owner";
+    user.activeTenantId = new mongoose.Types.ObjectId(tenant.id);
+    await user.save();
+
+    await recordAuditLog({
+      tenantId: user.activeTenantId,
+      actorUserId: user._id,
+      action: "auth.upgraded_to_business",
+      resourceType: "user",
+      resourceId: user._id.toString(),
+      metadata: { tenantId: tenant.id },
     });
 
     return this.issueSession(user, meta);

@@ -130,15 +130,39 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
     }
   };
 
+  const upgradeToBusiness: RequestHandler = async (req, res, next) => {
+    try {
+      const businessName =
+        typeof req.body?.businessName === "string" ? req.body.businessName : "";
+      const issued = await authService.upgradeToBusiness(
+        req.auth!.userId,
+        businessName,
+        metaOf(req),
+      );
+      setRefreshCookie(res, issued.refreshToken, issued.refreshExpiresAt);
+      res.json({ accessToken: issued.accessToken, user: issued.user });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   const oauthStart = (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = OAuthProviderSchema.safeParse(req.params.provider);
       if (!parsed.success) throw AppError.badRequest("Unsupported OAuth provider");
 
+      const rawAccountType = req.query.accountType;
+      const accountType: "customer" | "business" =
+        rawAccountType === "business" ? "business" : "customer";
+      const businessName =
+        typeof req.query.businessName === "string"
+          ? req.query.businessName.trim().slice(0, 120)
+          : undefined;
+
       const { authorizationUrl, state, codeVerifier } = buildOAuthStart(parsed.data, env);
       res.cookie(
         OAUTH_COOKIE_NAME,
-        JSON.stringify({ provider: parsed.data, state, codeVerifier }),
+        JSON.stringify({ provider: parsed.data, state, codeVerifier, accountType, businessName }),
         { ...cookieBase, signed: true, maxAge: 10 * 60 * 1000 },
       );
       res.json({ provider: parsed.data, authorizationUrl });
@@ -165,6 +189,8 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
         provider: string;
         state: string;
         codeVerifier: string;
+        accountType?: "customer" | "business";
+        businessName?: string;
       };
 
       if (saved.provider !== parsed.data || !timingSafeEqualStrings(saved.state, state)) {
@@ -172,7 +198,10 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
       }
 
       const profile = await exchangeOAuthCode(parsed.data, code, saved.codeVerifier, env);
-      const issued = await authService.handleOAuthLogin(profile, metaOf(req));
+      const issued = await authService.handleOAuthLogin(profile, metaOf(req), {
+        accountType: saved.accountType,
+        businessName: saved.businessName,
+      });
       setRefreshCookie(res, issued.refreshToken, issued.refreshExpiresAt);
       res.redirect(`${env.FRONTEND_URL}/?oauth=success`);
     } catch (err) {
@@ -191,6 +220,7 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
     resendVerification,
     forgotPassword,
     resetPassword,
+    upgradeToBusiness,
     oauthStart,
     oauthCallback,
   };
