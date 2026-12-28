@@ -12,6 +12,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crosshair,
+  Loader2,
   MapPin,
   Pause,
   Play,
@@ -36,9 +38,18 @@ import {
 const CATEGORIES: QueueCategory[] = ["Restaurant", "Hospital", "Bank", "Retail", "Event", "Other"];
 
 function extractCoordsFromMapsUrl(url: string): { lat: number; lng: number } | null {
-  const match = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (!match || !match[1] || !match[2]) return null;
-  return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) };
+  const patterns = [
+    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
+    /[?&](?:q|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/,
+  ];
+  for (const regex of patterns) {
+    const match = url.match(regex);
+    if (match?.[1] && match?.[2]) {
+      return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) };
+    }
+  }
+  return null;
 }
 
 export function ManagerConsolePage({
@@ -61,6 +72,7 @@ export function ManagerConsolePage({
     lng: "",
   });
   const [predictions, setPredictions] = useState<Record<string, WaitTimePredictionResponse>>({});
+  const [locating, setLocating] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["queues", user.activeTenantId],
@@ -164,21 +176,90 @@ export function ManagerConsolePage({
     }
   };
 
+  const captureGpsLocation = () => {
+    if (!navigator.geolocation) {
+      onNotify("Geolocation is not supported by your browser");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        setForm((f) => ({ ...f, lat, lng, address: f.address || "Current location" }));
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+            { headers: { "Accept-Language": "en" } },
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { display_name?: string };
+            if (data.display_name) {
+              const clean = data.display_name.split(",").slice(0, 3).join(",").trim();
+              setForm((f) => ({ ...f, address: clean }));
+            }
+          }
+        } catch {
+          // Coordinates are already saved even if reverse geocoding fails
+        } finally {
+          setLocating(false);
+          onNotify("GPS location captured");
+        }
+      },
+      (err) => {
+        setLocating(false);
+        onNotify(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission denied. Allow location access or type an address."
+            : "Could not get GPS location. Try typing an address.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
   const geocode = async () => {
-    if (!form.address.trim()) return;
+    const query = form.address.trim();
+    if (!query) {
+      captureGpsLocation();
+      return;
+    }
+    const coords = extractCoordsFromMapsUrl(query);
+    if (coords) {
+      setForm((f) => ({ ...f, lat: coords.lat.toFixed(6), lng: coords.lng.toFixed(6) }));
+      onNotify("Coordinates extracted from link");
+      return;
+    }
+    if (query.startsWith("http")) {
+      onNotify("Paste a full Google Maps URL containing coordinates, or use GPS.");
+      return;
+    }
+    setLocating(true);
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(form.address)}`,
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`,
+        { headers: { "Accept-Language": "en" } },
       );
-      const result = (await res.json()) as Array<{ lat: string; lon: string }>;
+      if (!res.ok) throw new Error("Lookup failed");
+      const result = (await res.json()) as Array<{ lat: string; lon: string; display_name?: string }>;
       if (result[0]) {
-        setForm((f) => ({ ...f, lat: result[0]!.lat, lng: result[0]!.lon }));
-        onNotify("Coordinates loaded");
+        const clean = result[0].display_name
+          ? result[0].display_name.split(",").slice(0, 3).join(",").trim()
+          : query;
+        setForm((f) => ({
+          ...f,
+          address: clean,
+          lat: Number(result[0]!.lat).toFixed(6),
+          lng: Number(result[0]!.lon).toFixed(6),
+        }));
+        onNotify("Location pinned");
       } else {
-        onNotify("Address not found");
+        onNotify("Address not found. Try a more specific address.");
       }
     } catch {
-      onNotify("Geocoding failed");
+      onNotify("Geocoding failed. Check your connection or use GPS.");
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -239,28 +320,47 @@ export function ManagerConsolePage({
               <Input type="number" min={1} placeholder="Unlimited" value={form.maxCapacity} onChange={(e) => setForm({ ...form, maxCapacity: e.target.value })} />
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Input
-              className="flex-1 min-w-[220px]"
-              placeholder="Address or Google Maps link"
-              value={form.address}
-              onChange={(e) => {
-                const val = e.target.value;
-                const coords = extractCoordsFromMapsUrl(val);
-                if (coords) {
-                  setForm({ ...form, address: val, lat: String(coords.lat), lng: String(coords.lng) });
-                  onNotify("Coordinates extracted");
-                } else {
-                  setForm({ ...form, address: val });
-                }
-              }}
-            />
-            <Button type="button" variant="secondary" size="sm" onClick={() => void geocode()}>
-              <MapPin className="h-3.5 w-3.5" /> Locate
-            </Button>
-            <Button type="submit" size="sm" disabled={createMutation.isPending}>
-              {createMutation.isPending ? "Creating…" : "Create queue"}
-            </Button>
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="flex-1 min-w-[220px]"
+                placeholder="Address or Google Maps link (or leave blank & click Use GPS)"
+                value={form.address}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const coords = extractCoordsFromMapsUrl(val);
+                  if (coords) {
+                    setForm({ ...form, address: val, lat: coords.lat.toFixed(6), lng: coords.lng.toFixed(6) });
+                    onNotify("Coordinates extracted");
+                  } else {
+                    setForm({ ...form, address: val });
+                  }
+                }}
+              />
+              <Button type="button" variant="secondary" size="sm" disabled={locating} onClick={() => void geocode()}>
+                {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapPin className="h-3.5 w-3.5" />} Locate
+              </Button>
+              <Button type="button" variant="secondary" size="sm" disabled={locating} onClick={captureGpsLocation}>
+                <Crosshair className="h-3.5 w-3.5" /> Use GPS
+              </Button>
+              <Button type="submit" size="sm" disabled={createMutation.isPending}>
+                {createMutation.isPending ? "Creating…" : "Create queue"}
+              </Button>
+            </div>
+            {form.lat && form.lng && (
+              <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+                <span className="tabular-nums">
+                  Pinned coordinates: <strong>{Number(form.lat).toFixed(4)}, {Number(form.lng).toFixed(4)}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="underline hover:opacity-80"
+                  onClick={() => setForm((f) => ({ ...f, lat: "", lng: "" }))}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
           </div>
         </form>
       )}
