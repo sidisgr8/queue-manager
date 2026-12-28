@@ -1,50 +1,71 @@
 @import "tailwindcss";
 
 @theme {
-  /* Core Neutral Palette */
-  --color-canvas: #fafaf8;
-  --color-surface: #ffffff;
-  --color-subtle: #f3f3f0;
-  --color-line: #e4e4e0;
-  --color-line-strong: #d0d0c9;
-  --color-ink: #111113;
-  --color-ink-muted: #52525b;
-  --color-ink-subtle: #71717a;
+  /* QueueSys — Dark Ticket Experience (Unified Design System) */
+  --color-canvas: #0b0e12;
+  --color-lowest: #07090c;
+  --color-surface: #12171e;
+  --color-subtle: #181e27;
+  --color-elevated: #202834;
 
-  /* Primary Brand Accent — Sophisticated Indigo */
-  --color-accent: #4f46e5;
-  --color-accent-hover: #4338ca;
-  --color-accent-soft: #eef2ff;
-  --color-accent-border: #c7d2fe;
+  --color-line: #26303d;
+  --color-line-strong: #475569;
 
-  /* Supporting Accent — Subtle Mint Green */
-  --color-mint: #10b981;
-  --color-mint-soft: #ecfdf5;
-  --color-mint-ink: #047857;
-  --color-mint-border: #a7f3d0;
+  --color-ink: #f1f5f9;
+  --color-ink-muted: #94a3b8;
+  --color-ink-subtle: #94a3b8;
 
-  /* Dark Section Tokens — Near-Black Charcoal */
-  --color-dark: #0b0b0f;
-  --color-dark-surface: #14141a;
-  --color-dark-elevated: #1b1b23;
-  --color-dark-line: #272732;
-  --color-dark-ink: #f4f4f5;
-  --color-dark-muted: #a1a1aa;
+  /* Primary Signal Accent — Luminous Amber */
+  --color-accent: #f59e0b;
+  --color-accent-hover: #fbbf24;
+  --color-accent-ink: #1c1000;
+  --color-accent-soft: #3b2500;
+  --color-accent-text: #fcd34d;
+  --color-accent-border: #8a5a0a;
 
-  /* Typography */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Live Status Accent — Crisp Emerald */
+  --color-mint: #34d399;
+  --color-mint-soft: #093426;
+  --color-mint-ink: #6ee7b7;
+  --color-mint-border: #175c43;
 
-  /* Subtle Restrained Shadows */
-  --shadow-hairline: 0 1px 2px rgba(17, 17, 19, 0.04);
-  --shadow-panel: 0 1px 3px rgba(17, 17, 19, 0.05), 0 8px 24px -12px rgba(17, 17, 19, 0.08);
-  --shadow-elevated: 0 2px 6px rgba(17, 17, 19, 0.06), 0 20px 44px -18px rgba(17, 17, 19, 0.14);
+  /* Secondary Accent — Transit Sky Cyan (Maps & links) */
+  --color-sky: #38bdf8;
+  --color-sky-soft: #0b2e40;
+  --color-sky-ink: #bae6fd;
+
+  /* Semantic States */
+  --color-danger: #f87171;
+  --color-danger-soft: #2d0606;
+  --color-danger-border: #7f1d1d;
+  --color-paused: #94a3b8;
+  --color-paused-soft: #1e293b;
+  --color-paused-ink: #cbd5e1;
+
+  /* Compatibility aliases for dark tokens */
+  --color-dark: #07090c;
+  --color-dark-surface: #12171e;
+  --color-dark-elevated: #181e27;
+  --color-dark-line: #26303d;
+  --color-dark-ink: #f1f5f9;
+  --color-dark-muted: #94a3b8;
+
+  /* Typography — Editorial Serif + Humanist Sans + Tabular Mono */
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Flat Hairline Elevation */
+  --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.25);
+  --shadow-panel: 0 8px 28px -12px rgba(0, 0, 0, 0.65);
+  --shadow-elevated: 0 16px 48px -18px rgba(0, 0, 0, 0.8);
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
     min-height: 100%;
+    color-scheme: dark;
   }
 
   body,
@@ -65,12 +86,16 @@
 
   ::selection {
     background-color: var(--color-accent-soft);
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-display);
 }
 
 .no-scrollbar {
@@ -82,30 +107,12 @@
   display: none;
 }
 
-/* Subtle architectural grid background (inspired by Vercel / Linear) */
-.bg-subtle-grid {
+/* Tactile Ticket-Stub Subtle Paper Grain (non-slop dark atmospheric depth) */
+.bg-ticket-stage {
+  background-color: var(--color-lowest);
   background-image:
-    linear-gradient(to right, rgba(17, 17, 19, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(17, 17, 19, 0.04) 1px, transparent 1px);
-  background-size: 44px 44px;
-}
-
-.bg-dark-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 44px 44px;
-}
-
-@keyframes qsFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(245, 158, 11, 0.08), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.015) 0%, transparent 100%);
 }
 
 @keyframes qsPageIn {
@@ -122,11 +129,11 @@
 @keyframes qsPopIn {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-4px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -137,7 +144,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -148,35 +155,30 @@
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: none;
   }
 }
 
-.animate-qs-fade-up {
-  animation: qsFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 .animate-qs-page-in {
-  animation: qsPageIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qsPageIn 0.16s ease-out both;
 }
 
 .animate-qs-pop-in {
-  animation: qsPopIn 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qsPopIn 0.11s ease-out both;
 }
 
 .animate-qs-dialog-in {
-  animation: qsDialogIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qsDialogIn 0.15s ease-out both;
 }
 
 .animate-qs-drawer-in {
-  animation: qsDrawerIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: qsDrawerIn 0.16s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .animate-qs-fade-up,
   .animate-qs-page-in,
   .animate-qs-pop-in,
   .animate-qs-dialog-in,

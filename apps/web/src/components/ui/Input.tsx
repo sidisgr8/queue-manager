@@ -6,7 +6,7 @@ export function Label({
   ...props
 }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return (
-    <label className={`text-xs font-medium text-ink-muted ${className}`} {...props}>
+    <label className={`font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted ${className}`} {...props}>
       {children}
     </label>
   );
@@ -16,7 +16,7 @@ export function Input({ className = "", ...props }: React.InputHTMLAttributes<HT
   return (
     <input
       {...props}
-      className={`w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:bg-subtle disabled:text-ink-subtle ${className}`}
+      className={`w-full rounded-md border border-line bg-lowest px-3 py-2 text-sm text-ink placeholder:text-ink-muted/75 transition-colors duration-[110ms] focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40 disabled:opacity-50 ${className}`}
     />
   );
 }
@@ -28,7 +28,7 @@ export function Textarea({
   return (
     <textarea
       {...props}
-      className={`w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:bg-subtle ${className}`}
+      className={`w-full rounded-md border border-line bg-lowest px-3 py-2 text-sm text-ink placeholder:text-ink-muted/75 transition-colors duration-[110ms] focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40 disabled:opacity-50 ${className}`}
     />
   );
 }
@@ -37,7 +37,7 @@ export function Select({ className = "", ...props }: React.SelectHTMLAttributes<
   return (
     <select
       {...props}
-      className={`w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:bg-subtle ${className}`}
+      className={`w-full rounded-md border border-line bg-lowest px-3 py-2 text-sm text-ink transition-colors duration-[110ms] focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40 disabled:opacity-50 ${className}`}
     />
   );
 }
@@ -60,9 +60,9 @@ export function Field({
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {error ? (
-        <p className="text-xs text-red-600">{error}</p>
+        <p className="text-xs text-danger">{error}</p>
       ) : hint ? (
-        <p className="text-xs text-ink-subtle">{hint}</p>
+        <p className="text-xs text-ink-muted">{hint}</p>
       ) : null}
     </div>
   );

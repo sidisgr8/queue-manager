@@ -304,7 +304,7 @@ export function StaffCounterPage({
                           })
                         }
                       >
-                        <Check className="h-4 w-4 text-mint" /> Mark served
+                        <Check className="h-4 w-4" /> Mark served
                       </Button>
                       <Button
                         size="lg"

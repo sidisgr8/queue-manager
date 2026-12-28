@@ -15,18 +15,28 @@ function AuthFrame({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas bg-subtle-grid px-4 py-10">
-      <div className="w-full max-w-[400px] rounded-xl border border-line bg-surface p-7 shadow-[var(--shadow-panel)]">
-        <div className="mb-6">
-          <Link to="/" className="mb-5 inline-flex items-center">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-ticket-stage px-4 py-10">
+      <div className="w-full max-w-[420px] overflow-hidden rounded-lg border border-accent/55 bg-surface shadow-[var(--shadow-elevated)]">
+        <div className="relative border-b border-dashed border-line bg-subtle px-7 py-6">
+          <Link to="/" className="mb-4 inline-flex items-center">
             <QueueSysLogo size="md" />
           </Link>
-          <h1 className="text-lg font-semibold tracking-tight text-ink">{title}</h1>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">{title}</h1>
           <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-2 -left-2 h-3.5 w-3.5 rounded-full border border-accent/55 bg-lowest"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-2 -right-2 h-3.5 w-3.5 rounded-full border border-accent/55 bg-lowest"
+          />
         </div>
-        {children}
+        <div className="p-7">{children}</div>
       </div>
-      <p className="mt-6 text-xs text-ink-subtle">Intelligent queue management platform</p>
+      <p className="mt-6 font-mono text-[11px] uppercase tracking-wider text-ink-muted">
+        Virtual Queue &amp; Ticketing Platform
+      </p>
     </div>
   );
 }
@@ -173,7 +183,7 @@ export function RegisterPage({ onAuthenticated }: { onAuthenticated: (user: Publ
       });
       setAccessToken(data.accessToken);
       onAuthenticated(data.user, data.accessToken);
-      navigate(accountType === "business" ? "/manage" : "/discover");
+      navigate(accountType === "business" ? "/overview" : "/discover");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -252,7 +262,7 @@ export function ForgotPasswordPage() {
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && <ErrorBanner message={error} />}
         {info && (
-          <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <div className="flex items-start gap-2 rounded-md border border-mint-border bg-mint-soft px-3 py-2 text-sm text-mint-ink">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{info}</span>
           </div>
@@ -301,7 +311,7 @@ export function ResetPasswordPage() {
     <AuthFrame title="Choose a new password" subtitle="All existing sessions will be signed out.">
       {done ? (
         <div className="space-y-4">
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <div className="rounded-md border border-mint-border bg-mint-soft px-3 py-2 text-sm text-mint-ink">
             Your password has been updated.
           </div>
           <Link to="/login" className="block">
@@ -356,7 +366,7 @@ export function VerifyEmailPage() {
     <AuthFrame title="Verify your email" subtitle="Confirm your email address using the verification token.">
       {done ? (
         <div className="space-y-4">
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <div className="rounded-md border border-mint-border bg-mint-soft px-3 py-2 text-sm text-mint-ink">
             Email verified successfully.
           </div>
           <Link to="/login" className="block">

@@ -52,9 +52,10 @@ import {
 const TOOLTIP_STYLE = {
   fontSize: 12,
   borderRadius: 8,
-  border: "1px solid #e4e4e0",
-  backgroundColor: "#ffffff",
-  boxShadow: "0 4px 16px -4px rgba(17,17,19,0.12)",
+  border: "1px solid #26303d",
+  backgroundColor: "#181e27",
+  color: "#f1f5f9",
+  boxShadow: "0 8px 24px -8px rgba(0,0,0,0.7)",
 };
 
 export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void }) {
@@ -265,14 +266,14 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                 <div className="h-56 w-full min-w-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={s.peakHours}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e0" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#71717a" }} interval={3} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#26303d" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a3b8" }} interval={3} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
                       <Bar
                         dataKey="count"
                         name="Tickets joined"
-                        fill="#4f46e5"
+                        fill="#f59e0b"
                         radius={[3, 3, 0, 0]}
                       />
                     </BarChart>
@@ -297,17 +298,17 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                   <div className="h-56 w-full min-w-0">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={s.dailyTrend}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e0" vertical={false} />
-                        <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#71717a" }} />
-                        <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Bar dataKey="joined" name="Joined" fill="#4f46e5" radius={[3, 3, 0, 0]} />
-                        <Bar dataKey="served" name="Served" fill="#10b981" radius={[3, 3, 0, 0]} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#26303d" vertical={false} />
+                        <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                        <Legend wrapperStyle={{ fontSize: 11, color: "#94a3b8" }} />
+                        <Bar dataKey="joined" name="Joined" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="served" name="Served" fill="#34d399" radius={[3, 3, 0, 0]} />
                         <Bar
                           dataKey="abandoned"
                           name="Abandoned"
-                          fill="#d97706"
+                          fill="#f87171"
                           radius={[3, 3, 0, 0]}
                         />
                       </BarChart>
@@ -354,14 +355,14 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                   <div className="h-52 w-full min-w-0">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={forecastQuery.data.forecast.points}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e0" vertical={false} />
-                        <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#71717a" }} />
-                        <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#26303d" vertical={false} />
+                        <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#94a3b8" }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                        <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
                         <Bar
                           dataKey="expectedArrivals"
                           name="Expected arrivals"
-                          fill="#111113"
+                          fill="#38bdf8"
                           radius={[3, 3, 0, 0]}
                         />
                       </BarChart>

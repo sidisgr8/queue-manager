@@ -1,693 +1,627 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  Activity,
-  ArrowRight,
-  BarChart3,
-  Building2,
-  Clock,
-  Coffee,
-  Cpu,
-  Headphones,
-  Landmark,
-  Layers,
-  MapPin,
-  Menu,
-  ShieldCheck,
-  ShoppingBag,
-  Sparkles,
-  Stethoscope,
-  TrendingUp,
-  Users,
-  Wrench,
-  X,
-} from "lucide-react";
-import {
-  Accordion,
-  Badge,
-  Button,
-  Container,
-  QueueSysLogo,
-  Tabs,
-} from "../components/ui";
-import { ProductPreview } from "../components/landing/ProductPreview";
+import { ArrowRight, Menu, RotateCcw, X } from "lucide-react";
+import { QueueSysLogo } from "../components/ui";
 
-type IndustryId = "clinics" | "restaurants" | "retail" | "banks" | "service";
+interface PreviewVenue {
+  id: string;
+  title: string;
+  meta: string;
+  waiting: number;
+  pace: number;
+  status: "OPEN" | "PAUSED";
+}
 
-const INDUSTRIES: Record<
-  IndustryId,
-  {
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    title: string;
-    summary: string;
-    queues: string[];
-    highlights: string[];
-  }
-> = {
-  clinics: {
-    label: "Clinics & healthcare",
-    icon: Stethoscope,
-    title: "Keep waiting rooms calm and predictable",
-    summary:
-      "Patients check in remotely, see their live ticket position, and arrive closer to their turn instead of crowding the reception area.",
-    queues: ["Reception Desk", "General Consultation", "Lab Collection", "Pharmacy"],
-    highlights: [
-      "Private discovery view keeps patient names and notes hidden from other visitors.",
-      "Separate queues per department with custom service-time defaults and ticket prefixes.",
-      "Staff counter screen supports Call Next, Serve, Skip, and No-show transitions.",
-    ],
-  },
-  restaurants: {
-    label: "Restaurants & cafes",
-    icon: Coffee,
-    title: "Turn walk-in waitlists into smoother seating",
-    summary:
-      "Capture party notes at check-in, reorder priority tickets when tables open, and let guests step outside while tracking their place live.",
-    queues: ["Dine-in Waitlist", "Patio Seating", "Takeaway Pickup"],
-    highlights: [
-      "Optional customer notes capture party size or seating preferences on join.",
-      "Distance sorting and Google Maps links help guests find the venue easily.",
-      "Peak-hour analytics reveal busy lunch and dinner windows in local time.",
-    ],
-  },
-  retail: {
-    label: "Retail stores",
-    icon: ShoppingBag,
-    title: "Run fitting rooms, checkout, and pickup without bottlenecks",
-    summary:
-      "Give floor teams one shared real-time view across service desks so customers never wonder which line moves fastest.",
-    queues: ["Order Pickup", "Returns & Exchanges", "Fitting Rooms"],
-    highlights: [
-      "Pause, resume, or close any queue instantly when staffing shifts.",
-      "Set optional capacity caps to prevent lines from overrunning floor space.",
-      "Daily volume trends compare joined, served, and abandoned tickets.",
-    ],
-  },
-  banks: {
-    label: "Banks",
-    icon: Landmark,
-    title: "Route branch visitors to the right specialist",
-    summary:
-      "Issue unique sequential ticket numbers for tellers, loans, and account desks while tracking wait and serve durations per queue.",
-    queues: ["Teller Windows", "Account Services", "Loan Advisory"],
-    highlights: [
-      "Atomic sequential ticket numbering prevents duplicates under concurrent joins.",
-      "Role-based access separates owners, managers, staff, and customers.",
-      "Audit logs capture tenant, queue, and security events automatically.",
-    ],
-  },
-  service: {
-    label: "Service centres",
-    icon: Wrench,
-    title: "Coordinate high-volume repairs and support desks",
-    summary:
-      "Handle walk-in triage with structured status transitions, live counter handoffs, and CSV exports for end-of-day reporting.",
-    queues: ["Device Drop-off", "Express Diagnostics", "Collection Counter"],
-    highlights: [
-      "Track Join → Call wait time separately from Call → Served duration.",
-      "Export filtered ticket records directly to CSV with wait and service seconds.",
-      "Automatic Socket.IO reconnect resync keeps busy front desks in lockstep.",
-    ],
-  },
-};
+const INITIAL_VENUES: PreviewVenue[] = [
+  { id: "pizza", title: "Pizza · Spice Oven Kitchen", meta: "MG Road · ~6 min/person", waiting: 4, pace: 6, status: "OPEN" },
+  { id: "rx", title: "Prescription Pickup · Apollo Care", meta: "Koregaon Park · ~3 min/person", waiting: 1, pace: 3, status: "OPEN" },
+];
 
-const FAQ_ITEMS = [
+const CAPABILITIES = [
   {
-    id: "realtime",
-    question: "How does real-time queue synchronization work?",
-    answer:
-      "QueueSys uses authenticated Socket.IO rooms scoped to each tenant, queue, and user. When a manager creates a queue, pauses intake, calls a ticket, or marks someone served, connected clients update automatically—and resync if a connection drops.",
+    title: "Customer self-service",
+    description:
+      "Visitors browse open nearby queues, compare estimated waits, add an arrival note, and join or leave remotely without downloading an app.",
   },
   {
-    id: "ai",
-    question: "How accurate are the AI wait-time predictions and forecasts?",
-    answer:
-      "QueueSys runs a separate Python FastAPI service with a scikit-learn HistGradientBoostingRegressor evaluated against a historical-average baseline. When the ML service is unavailable or a queue lacks sufficient history, the API transparently falls back to a real event-derived baseline rather than inventing numbers.",
+    title: "Intelligent wait-time predictions",
+    description:
+      "Live estimates adapt continuously to service pace, active counters, and current line depth.",
   },
   {
-    id: "security",
-    question: "How is business data isolated between tenants?",
-    answer:
-      "Every business operates inside its own tenant scope with server-side membership checks on reads and mutations. Authentication supports email/password (bcrypt + rotating HttpOnly refresh cookies) and Google OAuth 2.0 with PKCE. External customers only see queue counts and their own tickets.",
+    title: "Demand forecasting",
+    description:
+      "6-hour lookahead projections help managers plan capacity ahead of peak arrival waves.",
   },
   {
-    id: "roles",
-    question: "Which roles and workflows are included?",
-    answer:
-      "QueueSys supports Customers (discover, join, track, cancel), Staff (focused counter view), Managers and Business Owners (queue lifecycle, reordering, analytics, AI estimates, CSV export), and Platform Admins (system-wide overview and audit logs).",
+    title: "Business analytics",
+    description:
+      "Track throughput, average wait and service duration, abandonment rates, and peak hours across queues.",
+  },
+  {
+    title: "Secure multi-tenant architecture",
+    description:
+      "Isolated business workspaces with role-scoped access for front-desk staff, managers, owners, and admins.",
+  },
+];
+
+const STEPS = [
+  {
+    label: "Step 1",
+    title: "Set up your business",
+    description: "Create your venue workspace with address, operating details, and pinned map coordinates.",
+  },
+  {
+    label: "Step 2",
+    title: "Configure services & counters",
+    description: "Define queues, capacity limits, ticket prefixes, and expected service durations.",
+  },
+  {
+    label: "Step 3",
+    title: "Let customers join the queue",
+    description: "Visitors claim a digital ticket pass remotely via Discover with optional arrival notes.",
+  },
+  {
+    label: "Step 4",
+    title: "Monitor & manage in real time",
+    description: "Call tickets, pause lines, reorder priority, and track wait estimates live without refreshing.",
+  },
+];
+
+const SOLUTIONS = [
+  {
+    title: "Clinics & healthcare",
+    description: "General checkups, diagnostics, and pharmacy pickups with calm waiting rooms.",
+  },
+  {
+    title: "Restaurants & cafes",
+    description: "Table waitlists with party-size notes and accurate seating-pace estimates.",
+  },
+  {
+    title: "Retail stores",
+    description: "Click-and-collect counters, fitting rooms, and service drop-offs.",
+  },
+  {
+    title: "Banks",
+    description: "Teller windows and advisory desks with clear paused and open state control.",
+  },
+  {
+    title: "Service centres",
+    description: "Multi-counter intake, document verification, and customer callback alerts.",
   },
 ];
 
 export function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeIndustry, setActiveIndustry] = useState<IndustryId>("clinics");
-  const industry = INDUSTRIES[activeIndustry];
-  const IndustryIcon = industry.icon;
+  const [venues, setVenues] = useState<PreviewVenue[]>(INITIAL_VENUES);
+  const [position, setPosition] = useState(3);
+  const [ticketStatus, setTicketStatus] = useState<"waiting" | "called">("waiting");
 
-  const navLinks = [
-    { href: "#product", label: "Product" },
-    { href: "#features", label: "Features" },
-    { href: "#how-it-works", label: "How it works" },
-    { href: "#solutions", label: "Solutions" },
-  ];
+  const estMinutes = Math.max(0, (position - 1) * 5);
+
+  const advancePreview = () => {
+    if (ticketStatus === "called") {
+      setPosition(3);
+      setTicketStatus("waiting");
+      setVenues(INITIAL_VENUES);
+      return;
+    }
+    if (position <= 2) {
+      setPosition(1);
+      setTicketStatus("called");
+    } else {
+      setPosition((p) => p - 1);
+    }
+    setVenues((curr) =>
+      curr.map((v, i) => (i === 0 ? { ...v, waiting: Math.max(0, v.waiting - 1) } : v)),
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      {/* Sticky Minimal Navbar (adapted from 21st.dev minimal SaaS nav) */}
-      <header className="sticky top-0 z-40 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
-        <Container className="flex h-16 items-center justify-between gap-4">
-          <a href="#" className="inline-flex items-center">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      {/* Sticky Minimal Header */}
+      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95">
+        <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-10">
+          <Link to="/" className="shrink-0">
             <QueueSysLogo size="md" />
-          </a>
+          </Link>
 
-          <nav className="hidden items-center gap-7 md:flex" aria-label="Primary">
-            {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="text-[13px] font-medium text-ink-muted transition-colors hover:text-ink"
-              >
-                {link.label}
-              </a>
-            ))}
+          <nav aria-label="Primary" className="hidden items-center gap-8 md:flex">
+            <a
+              href="#product"
+              className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
+            >
+              Product
+            </a>
+            <a
+              href="#solutions"
+              className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
+            >
+              Solutions
+            </a>
+            <a
+              href="#how-it-works"
+              className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
+            >
+              How it works
+            </a>
           </nav>
 
-          <div className="hidden items-center gap-2.5 md:flex">
-            <Link to="/login">
-              <Button variant="ghost" size="sm">
-                Sign in
-              </Button>
+          <div className="hidden items-center gap-3 md:flex">
+            <Link
+              to="/login"
+              className="px-2.5 py-2 text-[13px] font-semibold text-ink transition-colors duration-[110ms] hover:text-accent"
+            >
+              Sign in
             </Link>
-            <Link to="/register">
-              <Button variant="dark" size="sm">
-                Get started <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
+            <Link
+              to="/register"
+              className="rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+            >
+              Get started
             </Link>
           </div>
 
           <button
             type="button"
-            className="inline-flex items-center justify-center rounded-md border border-line bg-surface p-2 text-ink md:hidden"
-            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface text-ink md:hidden cursor-pointer"
           >
             {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
-        </Container>
+        </div>
 
         {mobileMenuOpen && (
-          <div className="border-t border-line bg-surface px-4 pb-4 pt-3 md:hidden">
-            <div className="flex flex-col space-y-1">
-              {navLinks.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-md px-3 py-2 text-sm font-medium text-ink-muted hover:bg-subtle hover:text-ink"
+          <div className="border-t border-line bg-surface px-4 py-4 md:hidden">
+            <div className="flex flex-col gap-3">
+              <a
+                href="#product"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-sm font-medium text-ink-muted hover:text-ink"
+              >
+                Product
+              </a>
+              <a
+                href="#solutions"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-sm font-medium text-ink-muted hover:text-ink"
+              >
+                Solutions
+              </a>
+              <a
+                href="#how-it-works"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-sm font-medium text-ink-muted hover:text-ink"
+              >
+                How it works
+              </a>
+              <div className="mt-2 flex items-center gap-2 border-t border-line pt-3">
+                <Link
+                  to="/login"
+                  className="flex-1 rounded-md border border-line bg-subtle py-2 text-center text-xs font-semibold text-ink"
                 >
-                  {link.label}
-                </a>
-              ))}
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
-              <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
-                <Button variant="secondary" className="w-full" size="sm">
                   Sign in
-                </Button>
-              </Link>
-              <Link to="/register" onClick={() => setMobileMenuOpen(false)}>
-                <Button variant="dark" className="w-full" size="sm">
+                </Link>
+                <Link
+                  to="/register"
+                  className="flex-1 rounded-md bg-accent py-2 text-center text-xs font-semibold text-accent-ink"
+                >
                   Get started
-                </Button>
-              </Link>
+                </Link>
+              </div>
             </div>
           </div>
         )}
       </header>
 
-      <main>
-        {/* Hero Section */}
-        <section className="relative border-b border-line bg-subtle-grid">
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-canvas/40 via-canvas/75 to-canvas" />
-          <Container className="relative pb-16 pt-16 sm:pb-24 sm:pt-24">
-            <div className="mx-auto max-w-3xl text-center animate-qs-fade-up">
-              <div className="mb-5 inline-flex items-center">
-                <Badge tone="accent" dot>
-                  QueueSys 2.0 · Real-time queue operations
-                </Badge>
-              </div>
-              <h1 className="text-[2.25rem] font-semibold leading-[1.08] tracking-[-0.038em] text-ink sm:text-[3.25rem] lg:text-[3.75rem]">
-                Your business moves.
-                <br />
-                Your queues should too.
-              </h1>
-              <p className="mx-auto mt-5 max-w-2xl text-[15px] leading-relaxed text-ink-muted sm:text-[17px]">
-                Manage customer queues, reduce waiting times, and give every visitor a smoother
-                experience with one intelligent queue management platform.
-              </p>
-              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Link to="/register" className="w-full sm:w-auto">
-                  <Button variant="primary" size="lg" className="w-full sm:w-auto">
-                    Get started <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-                <a href="#product" className="w-full sm:w-auto">
-                  <Button variant="secondary" size="lg" className="w-full sm:w-auto">
-                    Explore the platform
-                  </Button>
-                </a>
-              </div>
+      {/* Dramatic Hero */}
+      <section id="top" className="bg-ticket-stage border-b border-line">
+        <div className="mx-auto grid max-w-[1360px] items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
+          {/* Hero Copy (6 cols) */}
+          <div className="min-w-0 space-y-6 lg:col-span-6">
+            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-subtle px-3.5 py-1">
+              <span className="h-2 w-2 rounded-full bg-mint" />
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Virtual Queue &amp; Ticketing Platform
+              </span>
             </div>
 
-            {/* Interactive Product Preview */}
-            <div id="product" className="mt-14 scroll-mt-24 sm:mt-16">
-              <ProductPreview />
+            <h1 className="font-display text-[38px] font-semibold leading-[1.08] tracking-tight text-ink sm:text-[48px] lg:text-[56px]">
+              Your business moves. Your queues should too.
+            </h1>
+
+            <p className="max-w-prose text-base leading-relaxed text-ink-muted">
+              Manage customer queues, reduce waiting times, and give every visitor a smoother
+              experience with one intelligent queue management platform.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link
+                to="/register"
+                className="inline-flex items-center gap-2 rounded-md bg-accent px-5 py-3 text-sm font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+              >
+                Get started <ArrowRight className="h-4 w-4" />
+              </Link>
+              <a
+                href="#product"
+                className="inline-flex items-center rounded-md border border-line bg-subtle px-5 py-3 text-sm font-semibold text-ink transition-colors duration-[110ms] hover:border-accent"
+              >
+                Explore the platform
+              </a>
             </div>
-          </Container>
-        </section>
+          </div>
 
-        {/* Features Bento Grid (adapted from 21st.dev asymmetric Bento Grid) */}
-        <section id="features" className="scroll-mt-16 border-b border-line py-20 sm:py-24">
-          <Container>
-            <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">
-                Platform capabilities
-              </div>
-              <h2 className="mt-2.5 text-2xl font-semibold tracking-[-0.028em] text-ink sm:text-[2rem]">
-                Everything needed to run orderly queues at scale
-              </h2>
-              <p className="mt-3 text-[15px] leading-relaxed text-ink-muted">
-                Built as one cohesive system across customer check-in, staff counters, manager
-                oversight, analytics, and multi-tenant security.
-              </p>
+          {/* Tactile Layered Live Ticket Pass & Departure Board Centerpiece (6 cols) */}
+          <div className="min-w-0 space-y-2.5 lg:col-span-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Interactive preview · Sample data
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
+                <span className="h-1.5 w-1.5 rounded-full bg-mint" />
+                Live Sync
+              </span>
             </div>
 
-            <div className="mt-12 grid gap-4 md:grid-cols-6">
-              {/* Large feature 1 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-4">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
-                    <Activity className="h-4 w-4" />
-                  </span>
-                  <Badge tone="mint" dot>
-                    Socket.IO
-                  </Badge>
-                </div>
-                <h3 className="mt-4 text-base font-semibold text-ink">
-                  Real-time queue management
-                </h3>
-                <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-ink-muted">
-                  Queue creation, ticket joins, status changes, and counter calls propagate
-                  instantly across scoped rooms—no manual page refreshes, with automatic resync on
-                  reconnect.
-                </p>
-                <div className="mt-5 grid grid-cols-3 gap-2 rounded-lg border border-line bg-canvas p-3 text-xs">
-                  <div>
-                    <div className="text-[11px] text-ink-subtle">Discovery</div>
-                    <div className="mt-0.5 font-medium text-ink">Live updates</div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-subtle">Ticket IDs</div>
-                    <div className="mt-0.5 font-mono font-semibold text-ink">Atomic seq</div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-subtle">Concurrency</div>
-                    <div className="mt-0.5 font-medium text-ink">State machine</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Feature 2 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-2">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <Sparkles className="h-4 w-4" />
+            <div className="space-y-4 rounded-lg border border-line bg-surface p-4 sm:p-5">
+              {/* Departure Board Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Active Venue Board · Sample
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">
-                  Intelligent wait-time predictions
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  On-demand wait estimates and staffing hints powered by FastAPI and scikit-learn,
-                  with transparent fallback when history is limited.
-                </p>
-              </div>
-
-              {/* Feature 3 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-2">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <TrendingUp className="h-4 w-4" />
+                <span className="font-mono text-[11px] font-semibold text-accent tabular-nums">
+                  3 OPEN · 1 PAUSED
                 </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">Demand forecasting</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  6-hour arrival outlook aligned to your local timezone and backed by recorded
-                  ticket-join events.
-                </p>
               </div>
 
-              {/* Feature 4 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-2">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <Layers className="h-4 w-4" />
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">Multi-counter management</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  Operate multiple queues per business with capacity caps, pause/resume/close
-                  controls, and server-validated reordering.
-                </p>
-              </div>
-
-              {/* Feature 5 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-2">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <MapPin className="h-4 w-4" />
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">Customer self-service</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  Remote check-in with optional notes, GPS distance sorting, Google Maps links, and
-                  private ticket tracking.
-                </p>
-              </div>
-
-              {/* Feature 6 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-3">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <BarChart3 className="h-4 w-4" />
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">Business analytics</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  Event-derived metrics for joined, served, abandonment rate, wait time
-                  (Join → Call), serve time (Call → Served), local peak hours, daily trends, and CSV
-                  export.
-                </p>
-              </div>
-
-              {/* Feature 7 */}
-              <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-3">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink">
-                  <Headphones className="h-4 w-4" />
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-ink">Staff & manager workflows</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                  Dedicated manager console and streamlined staff counter view with fast Call Next,
-                  Serve, Skip, and No-show controls plus live activity history.
-                </p>
-              </div>
-
-              {/* Full-width Feature 8 */}
-              <div className="flex flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] md:col-span-6 md:flex-row md:items-center">
-                <div className="max-w-2xl">
-                  <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
-                      <ShieldCheck className="h-4 w-4" />
-                    </span>
-                    <h3 className="text-base font-semibold text-ink">
-                      Secure multi-tenant architecture
-                    </h3>
-                  </div>
-                  <p className="mt-2.5 text-sm leading-relaxed text-ink-muted">
-                    Every business lives in its own isolated tenant scope with server-enforced RBAC,
-                    bcrypt password hashing, rotating HttpOnly refresh cookies, Google OAuth 2.0
-                    with PKCE, and immutable audit logs.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Badge tone="neutral">Tenant isolation</Badge>
-                  <Badge tone="neutral">OAuth 2.0 + PKCE</Badge>
-                  <Badge tone="neutral">RBAC</Badge>
-                  <Badge tone="neutral">Audit logs</Badge>
-                </div>
-              </div>
-            </div>
-          </Container>
-        </section>
-
-        {/* How It Works */}
-        <section id="how-it-works" className="scroll-mt-16 border-b border-line bg-surface py-20 sm:py-24">
-          <Container>
-            <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">
-                How it works
-              </div>
-              <h2 className="mt-2.5 text-2xl font-semibold tracking-[-0.028em] text-ink sm:text-[2rem]">
-                From sign-up to live queue in four steps
-              </h2>
-            </div>
-
-            <div className="mt-12 grid gap-6 md:grid-cols-4">
-              {[
-                {
-                  step: "01",
-                  icon: Building2,
-                  title: "Set up your business",
-                  desc: "Register as a Business Owner via email or Google to create your isolated tenant workspace.",
-                },
-                {
-                  step: "02",
-                  icon: Clock,
-                  title: "Configure services & counters",
-                  desc: "Create queues with categories, ticket prefixes, average service times, optional capacity limits, and GPS locations.",
-                },
-                {
-                  step: "03",
-                  icon: Users,
-                  title: "Let customers join the queue",
-                  desc: "Visitors discover nearby queues, add optional notes, receive unique sequential tickets, and track their position.",
-                },
-                {
-                  step: "04",
-                  icon: Activity,
-                  title: "Monitor & manage in real time",
-                  desc: "Call next, serve, skip, reorder, and review live wait/serve analytics without refreshing a single tab.",
-                },
-              ].map(({ step, icon: Icon, title, desc }) => (
-                <div key={step} className="relative flex flex-col border-t border-line-strong pt-5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-semibold text-accent">{step}</span>
-                    <Icon className="h-4 w-4 text-ink-subtle" />
-                  </div>
-                  <h3 className="mt-4 text-sm font-semibold text-ink">{title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-ink-muted">{desc}</p>
-                </div>
-              ))}
-            </div>
-          </Container>
-        </section>
-
-        {/* Industry Solutions */}
-        <section id="solutions" className="scroll-mt-16 border-b border-line py-20 sm:py-24">
-          <Container>
-            <div className="max-w-2xl">
-              <div className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">
-                Industry solutions
-              </div>
-              <h2 className="mt-2.5 text-2xl font-semibold tracking-[-0.028em] text-ink sm:text-[2rem]">
-                Built for physical lines across industries
-              </h2>
-            </div>
-
-            <div className="mt-8">
-              <Tabs<IndustryId>
-                variant="underline"
-                activeId={activeIndustry}
-                onChange={setActiveIndustry}
-                items={(Object.keys(INDUSTRIES) as IndustryId[]).map((key) => {
-                  const Icon = INDUSTRIES[key].icon;
-                  return {
-                    id: key,
-                    label: INDUSTRIES[key].label,
-                    icon: <Icon className="h-4 w-4" />,
-                  };
-                })}
-              />
-
-              <div className="mt-8 grid gap-8 rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-hairline)] sm:p-8 lg:grid-cols-12">
-                <div className="lg:col-span-7">
-                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
-                    <IndustryIcon className="h-5 w-5" />
-                  </div>
-                  <h3 className="mt-4 text-xl font-semibold tracking-tight text-ink">
-                    {industry.title}
-                  </h3>
-                  <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-ink-muted">
-                    {industry.summary}
-                  </p>
-                  <ul className="mt-5 space-y-2.5">
-                    {industry.highlights.map((point) => (
-                      <li key={point} className="flex items-start gap-2.5 text-sm text-ink-muted">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="rounded-lg border border-line bg-canvas p-5 lg:col-span-5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                    Typical queue setup
-                  </div>
-                  <div className="mt-4 space-y-2">
-                    {industry.queues.map((qName, idx) => (
-                      <div
-                        key={qName}
-                        className="flex items-center justify-between rounded-md border border-line bg-surface px-3.5 py-2.5 text-sm"
-                      >
-                        <span className="font-medium text-ink">{qName}</span>
-                        <span className="font-mono text-[11px] text-ink-subtle">
-                          0{idx + 1}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <Link to="/register" className="mt-5 block">
-                    <Button variant="secondary" size="sm" className="w-full">
-                      Configure for {industry.label.split("&")[0]!.trim()}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </Container>
-        </section>
-
-        {/* AI Capabilities — Near-Black Charcoal Section */}
-        <section className="relative border-b border-dark-line bg-dark bg-dark-grid py-20 text-dark-ink sm:py-24">
-          <Container>
-            <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
-              <div className="lg:col-span-5">
-                <Badge tone="dark" dot>
-                  Queue intelligence · FastAPI
-                </Badge>
-                <h2 className="mt-4 text-2xl font-semibold tracking-[-0.028em] text-white sm:text-[2rem]">
-                  Honest, measurable predictions—never black-box guesswork
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-dark-muted">
-                  QueueSys pairs its core TypeScript API with a dedicated Python FastAPI service.
-                  Models are evaluated against a simple historical-average baseline, and predictions
-                  fall back transparently whenever data is sparse or the ML service is offline.
-                </p>
-
-                <div className="mt-8 space-y-3 border-t border-dark-line pt-6">
-                  {[
-                    {
-                      icon: Cpu,
-                      title: "Wait-time prediction",
-                      desc: "HistGradientBoostingRegressor factoring waiting count, hour of day, day of week, and average service time.",
-                    },
-                    {
-                      icon: TrendingUp,
-                      title: "Local demand forecasting",
-                      desc: "6-hour arrival forecast aligned to the viewer's local timezone and real QueueEvent history.",
-                    },
-                    {
-                      icon: Users,
-                      title: "Staffing suggestions",
-                      desc: "Recommended counter count computed from predicted queue clear time and logged to prediction history.",
-                    },
-                  ].map(({ icon: Icon, title, desc }) => (
-                    <div
-                      key={title}
-                      className="flex items-start gap-3 rounded-lg border border-dark-line bg-dark-surface p-4"
-                    >
-                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-mint" />
-                      <div>
-                        <div className="text-sm font-medium text-white">{title}</div>
-                        <div className="mt-0.5 text-xs leading-relaxed text-dark-muted">{desc}</div>
-                      </div>
+              {/* Sample Board Rows */}
+              <div className="divide-y divide-line rounded-md border border-line bg-lowest">
+                {venues.map((v) => (
+                  <div key={v.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <span className="block truncate text-[14px] font-semibold text-ink">
+                        {v.title}
+                      </span>
+                      <span className="font-mono text-[11px] text-ink-muted">{v.meta}</span>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="lg:col-span-7">
-                <div className="rounded-xl border border-dark-line bg-dark-surface p-6 sm:p-7">
-                  <div className="flex items-center justify-between border-b border-dark-line pb-4">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-dark-muted">
-                      Frequently asked questions
-                    </span>
-                    <span className="font-mono text-[11px] text-dark-muted">v2.0</span>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className="block font-mono text-base font-bold text-mint sm:text-lg">
+                        {v.waiting} waiting
+                      </span>
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mint-ink">
+                        {v.status}
+                      </span>
+                    </div>
                   </div>
-                  <Accordion items={FAQ_ITEMS} theme="dark" className="mt-4 border-t-0" />
+                ))}
+              </div>
+
+              {/* Tactile Perforated Boarding-Pass Ticket Stub */}
+              <div
+                className={`relative grid overflow-hidden rounded-lg border transition-colors duration-[110ms] sm:grid-cols-12 ${
+                  ticketStatus === "called"
+                    ? "border-mint bg-subtle"
+                    : "border-accent/70 bg-subtle"
+                }`}
+              >
+                <div className="flex flex-col justify-between gap-3 p-4 sm:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent">
+                      Customer Ticket Pass
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                        ticketStatus === "called"
+                          ? "bg-accent text-accent-ink"
+                          : "bg-mint-soft text-mint-ink"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          ticketStatus === "called" ? "bg-accent-ink" : "bg-mint"
+                        }`}
+                      />
+                      {ticketStatus === "called" ? "your turn" : "waiting"}
+                    </span>
+                  </div>
+                  <div>
+                    <h2 className="font-display text-xl font-semibold text-ink">General Checkup</h2>
+                    <p className="text-xs text-ink-muted">City Care Clinic · FC Road, Pune</p>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={advancePreview}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink transition-colors hover:border-accent cursor-pointer"
+                    >
+                      {ticketStatus === "called" ? (
+                        <>
+                          <RotateCcw className="h-3 w-3" /> Reset preview
+                        </>
+                      ) : (
+                        <>Advance line →</>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tear-off Stub */}
+                <div className="relative flex flex-col items-center justify-center gap-1 border-t border-dashed border-line bg-elevated p-4 text-center sm:col-span-4 sm:border-l sm:border-t-0">
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-left-1.5 sm:-top-1.5"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-bottom-1.5 sm:-left-1.5"
+                  />
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Ticket
+                  </span>
+                  <span className="font-mono text-[28px] font-bold leading-none text-accent tabular-nums">
+                    H-004
+                  </span>
+                  <span className="mt-0.5 font-mono text-[11px] font-semibold text-mint tabular-nums">
+                    {ticketStatus === "called"
+                      ? "Counter 1 · Now"
+                      : `Pos #${position} · ~${estMinutes}m`}
+                  </span>
                 </div>
               </div>
             </div>
-          </Container>
-        </section>
+          </div>
+        </div>
+      </section>
 
-        {/* Final CTA */}
-        <section className="py-20 sm:py-24">
-          <Container>
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-[2.5rem] sm:leading-[1.12]">
-                Make waiting the easiest part of the customer experience.
-              </h2>
-              <p className="mt-4 text-[15px] text-ink-muted">
-                Create a workspace, launch your first queue, and share live ticket tracking in
-                minutes.
+      {/* Signature Feature Showcase */}
+      <section
+        id="product"
+        className="mx-auto w-full max-w-[1360px] space-y-10 border-b border-line px-4 py-16 sm:px-6 lg:px-10"
+      >
+        <div className="grid items-end gap-6 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+              Platform Capabilities
+            </span>
+            <h2 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-ink sm:text-[38px] sm:leading-[1.15]">
+              Built for live lines, real places, and calm service floors
+            </h2>
+          </div>
+          <div className="min-w-0 lg:col-span-5">
+            <p className="text-sm leading-relaxed text-ink-muted">
+              Every capability works together in one synchronized system — from remote customer
+              check-in to live staff dispatch and operational analytics.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Spotlight Stub (5 cols) */}
+          <div className="flex min-w-0 flex-col justify-between gap-8 rounded-lg border border-line bg-surface p-6 sm:p-8 lg:col-span-5">
+            <div className="space-y-4">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
+                Core Operations
+              </span>
+              <h3 className="font-display text-[26px] font-semibold leading-snug text-ink">
+                Real-time queue management &amp; staff dispatch
+              </h3>
+              <p className="text-sm leading-relaxed text-ink-muted">
+                Open, pause, close, or reorder queues in real time. Staff call the next ticket from
+                a distraction-free desk interface while customer passes update instantaneously.
               </p>
-              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Link to="/register" className="w-full sm:w-auto">
-                  <Button variant="primary" size="lg" className="w-full sm:w-auto">
-                    Get started <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-                <Link to="/login" className="w-full sm:w-auto">
-                  <Button variant="secondary" size="lg" className="w-full sm:w-auto">
-                    Sign in to workspace
-                  </Button>
-                </Link>
+            </div>
+            <div className="space-y-3 border-t border-dashed border-line pt-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[14px] font-semibold text-ink">Multi-counter ready</span>
+                <span className="font-mono text-[11px] font-semibold text-accent">LIVE SYNC</span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[14px] font-semibold text-ink">
+                  Staff &amp; manager workflows
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-sky">ROLE-BASED</span>
               </div>
             </div>
-          </Container>
-        </section>
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-line bg-surface py-12">
-        <Container>
-          <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-3">
-              <QueueSysLogo size="md" />
-              <p className="max-w-xs text-xs leading-relaxed text-ink-muted">
-                Multi-tenant virtual queue management with real-time synchronization, analytics, and
-                transparent AI forecasting.
-              </p>
-            </div>
-
-            <div>
-              <div className="text-xs font-semibold text-ink">Product</div>
-              <ul className="mt-3 space-y-2 text-xs text-ink-muted">
-                <li><a href="#product" className="hover:text-ink">Interactive preview</a></li>
-                <li><a href="#features" className="hover:text-ink">Features</a></li>
-                <li><a href="#how-it-works" className="hover:text-ink">How it works</a></li>
-              </ul>
-            </div>
-
-            <div>
-              <div className="text-xs font-semibold text-ink">Solutions</div>
-              <ul className="mt-3 space-y-2 text-xs text-ink-muted">
-                <li><a href="#solutions" className="hover:text-ink">Clinics & healthcare</a></li>
-                <li><a href="#solutions" className="hover:text-ink">Restaurants & cafes</a></li>
-                <li><a href="#solutions" className="hover:text-ink">Retail, banks & service</a></li>
-              </ul>
-            </div>
-
-            <div>
-              <div className="text-xs font-semibold text-ink">Account</div>
-              <ul className="mt-3 space-y-2 text-xs text-ink-muted">
-                <li><Link to="/login" className="hover:text-ink">Sign in</Link></li>
-                <li><Link to="/register" className="hover:text-ink">Create account</Link></li>
-                <li><Link to="/forgot-password" className="hover:text-ink">Reset password</Link></li>
-              </ul>
-            </div>
           </div>
 
-          <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-line pt-6 text-xs text-ink-subtle sm:flex-row">
-            <span>© {new Date().getFullYear()} QueueSys. All rights reserved.</span>
-            <span>Built with React, TypeScript, Express, MongoDB & FastAPI</span>
+          {/* Right Capabilities Index (7 cols) */}
+          <div className="min-w-0 divide-y divide-line rounded-lg border border-line bg-surface lg:col-span-7">
+            {CAPABILITIES.map((cap) => (
+              <div
+                key={cap.title}
+                className="grid gap-2 px-5 py-5 sm:grid-cols-12 sm:items-baseline sm:gap-4 sm:px-6"
+              >
+                <span className="text-[15px] font-semibold text-ink sm:col-span-4">
+                  {cap.title}
+                </span>
+                <p className="text-sm leading-relaxed text-ink-muted sm:col-span-8">
+                  {cap.description}
+                </p>
+              </div>
+            ))}
           </div>
-        </Container>
+        </div>
+      </section>
+
+      {/* How It Works — 4-Step Perforated Ticket Strip */}
+      <section id="how-it-works" className="border-b border-line bg-lowest">
+        <div className="mx-auto max-w-[1360px] space-y-10 px-4 py-16 sm:px-6 lg:px-10">
+          <div>
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+              How It Works
+            </span>
+            <h2 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-ink sm:text-[38px]">
+              From setup to live ticket flow in four steps
+            </h2>
+          </div>
+
+          <div className="grid divide-y divide-dashed divide-line overflow-hidden rounded-lg border border-line bg-surface sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            {STEPS.map((step) => (
+              <div key={step.label} className="flex flex-col gap-2.5 p-6">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                  {step.label}
+                </span>
+                <h3 className="font-display text-xl font-semibold leading-snug text-ink">
+                  {step.title}
+                </h3>
+                <p className="text-[13px] leading-relaxed text-ink-muted">{step.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Industry Solutions + AI Queue Intelligence Spotlight */}
+      <section
+        id="solutions"
+        className="mx-auto grid w-full max-w-[1360px] items-start gap-10 border-b border-line px-4 py-16 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-10"
+      >
+        {/* Industry Solutions (7 cols) */}
+        <div className="min-w-0 space-y-6 lg:col-span-7">
+          <div>
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+              Industry Solutions
+            </span>
+            <h2 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-ink sm:text-[38px]">
+              Designed for physical places where time matters
+            </h2>
+          </div>
+
+          <div className="divide-y divide-line border-y border-line">
+            {SOLUTIONS.map((sol) => (
+              <div
+                key={sol.title}
+                className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
+              >
+                <h3 className="shrink-0 font-display text-xl font-semibold text-ink">
+                  {sol.title}
+                </h3>
+                <p className="text-[13px] text-ink-muted sm:text-right">{sol.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* AI Queue Intelligence Spotlight (5 cols) */}
+        <aside className="min-w-0 overflow-hidden rounded-lg border border-accent/55 bg-surface lg:col-span-5">
+          <div className="relative flex items-center justify-between border-b border-dashed border-line bg-subtle px-5 py-3.5">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+              AI Queue Intelligence
+            </span>
+            <span className="font-mono text-[11px] font-semibold text-ink-muted">
+              6-Hour Horizon
+            </span>
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1.5 -left-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1.5 -right-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
+            />
+          </div>
+
+          <div className="space-y-5 p-6">
+            <h3 className="font-display text-[24px] font-semibold leading-snug text-ink">
+              Wait-time prediction &amp; 6-hour demand forecasting
+            </h3>
+            <p className="text-sm leading-relaxed text-ink-muted">
+              QueueSys pairs a separate Python/FastAPI prediction service with your actual queue
+              history, comparing ML wait estimates and 6-hour forecasts against a transparent
+              historical-average baseline.
+            </p>
+            <div className="space-y-3 rounded-md border border-line bg-lowest p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Baseline Model
+                </span>
+                <span className="text-xs text-ink-muted">Static historical average</span>
+              </div>
+              <div className="h-px bg-line" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
+                  ML Prediction
+                </span>
+                <span className="text-xs font-medium text-ink">
+                  Live pace + 6h arrival curve
+                </span>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      {/* Dramatic Closing CTA */}
+      <section className="border-b border-line bg-ticket-stage">
+        <div className="mx-auto flex max-w-[1360px] flex-col items-center gap-6 px-4 py-16 text-center sm:px-6 lg:px-10 lg:py-20">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+            Ready for calmer lines
+          </span>
+          <h2 className="max-w-3xl font-display text-3xl font-semibold tracking-tight text-ink sm:text-[48px] sm:leading-[1.1]">
+            Make waiting the easiest part of the customer experience.
+          </h2>
+          <Link
+            to="/register"
+            className="inline-flex items-center gap-2 rounded-md bg-accent px-6 py-3 text-sm font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+          >
+            Get started with QueueSys <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </section>
+
+      {/* Clean 4-Column Footer */}
+      <footer className="bg-canvas">
+        <div className="mx-auto grid max-w-[1360px] gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-12 lg:px-10">
+          <div className="space-y-2.5 lg:col-span-4">
+            <QueueSysLogo size="sm" />
+            <p className="max-w-xs text-[13px] text-ink-muted">
+              Live multi-business virtual queue and ticketing platform.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 lg:col-span-2">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
+              Product
+            </span>
+            <a href="#product" className="text-[13px] text-ink-muted hover:text-ink">
+              Discover Queues
+            </a>
+            <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
+              Wait-Time AI
+            </a>
+            <a href="#how-it-works" className="text-[13px] text-ink-muted hover:text-ink">
+              How it works
+            </a>
+          </div>
+
+          <div className="flex flex-col gap-2 lg:col-span-3">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
+              Solutions
+            </span>
+            <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
+              Clinics &amp; Healthcare
+            </a>
+            <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
+              Restaurants &amp; Cafes
+            </a>
+            <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
+              Retail &amp; Banks
+            </a>
+          </div>
+
+          <div className="flex flex-col gap-2 lg:col-span-3">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
+              Account
+            </span>
+            <Link to="/login" className="text-[13px] text-ink-muted hover:text-ink">
+              Sign in
+            </Link>
+            <Link to="/register" className="text-[13px] text-ink-muted hover:text-ink">
+              Get started
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );

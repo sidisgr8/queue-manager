@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { AlertCircle, Bell, Loader2, X } from "lucide-react";
 
 export function PageHeader({
+  eyebrow,
   title,
   description,
   actions,
 }: {
+  eyebrow?: string;
   title: string;
   description?: string;
   actions?: ReactNode;
@@ -13,10 +15,17 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-[22px]">{title}</h1>
-        {description && <p className="mt-1 text-sm text-ink-muted">{description}</p>}
+        {eyebrow && (
+          <div className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+            {eyebrow}
+          </div>
+        )}
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-[32px] sm:leading-tight">
+          {title}
+        </h1>
+        {description && <p className="mt-1 text-sm text-ink-muted max-w-prose">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -34,30 +43,30 @@ export function StatMetric({
   icon?: ReactNode;
   tone?: "default" | "accent" | "mint" | "warning";
 }) {
-  const iconTone: Record<string, string> = {
-    default: "bg-subtle text-ink-muted",
-    accent: "bg-accent-soft text-accent",
-    mint: "bg-mint-soft text-mint-ink",
-    warning: "bg-amber-50 text-amber-700",
+  const valueTone: Record<string, string> = {
+    default: "text-ink",
+    accent: "text-accent",
+    mint: "text-mint",
+    warning: "text-accent-text",
   };
   return (
-    <div className="min-w-0 rounded-lg border border-line bg-surface px-4 py-3.5 shadow-[var(--shadow-hairline)] transition-colors hover:border-line-strong">
+    <div className="min-w-0 rounded-lg border border-line bg-surface px-4 py-3.5 transition-colors duration-[110ms] hover:border-line-strong">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-medium text-ink-subtle truncate">{label}</div>
-        {icon && (
-          <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${iconTone[tone]}`}>
-            {icon}
-          </span>
-        )}
+        <div className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+          {label}
+        </div>
+        {icon && <span className="shrink-0 text-ink-muted">{icon}</span>}
       </div>
-      <div className="mt-1.5 text-2xl font-semibold tracking-tight text-ink tabular-nums">{value}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-ink-muted truncate">{hint}</div>}
+      <div className={`mt-1.5 font-mono text-2xl font-bold tracking-tight tabular-nums ${valueTone[tone]}`}>
+        {value}
+      </div>
+      {hint && <div className="mt-0.5 truncate text-[11px] text-ink-muted">{hint}</div>}
     </div>
   );
 }
 
 export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
-  return <div className={`animate-pulse rounded bg-subtle ${className}`} />;
+  return <div className={`animate-pulse rounded bg-elevated ${className}`} />;
 }
 
 export function Toast({ message, onDismiss }: { message: string; onDismiss?: () => void }) {
@@ -65,16 +74,16 @@ export function Toast({ message, onDismiss }: { message: string; onDismiss?: () 
     <div
       role="status"
       aria-live="polite"
-      className="animate-qs-pop-in fixed bottom-4 right-4 z-[60] flex max-w-sm items-center gap-2.5 rounded-lg border border-dark-line bg-ink px-3.5 py-2.5 text-xs font-medium text-white shadow-[var(--shadow-elevated)]"
+      className="animate-qs-pop-in fixed bottom-4 right-4 z-[80] flex max-w-sm items-center gap-2.5 rounded-lg border border-accent/60 bg-subtle px-3.5 py-2.5 text-xs font-medium text-ink shadow-[var(--shadow-elevated)]"
     >
-      <Bell className="h-3.5 w-3.5 shrink-0 text-mint" />
+      <Bell className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="leading-snug">{message}</span>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss notification"
-          className="ml-1 rounded p-0.5 text-dark-muted hover:bg-dark-elevated hover:text-white cursor-pointer"
+          className="ml-1 rounded p-0.5 text-ink-muted hover:bg-elevated hover:text-ink cursor-pointer"
         >
           <X className="h-3 w-3" />
         </button>
@@ -104,13 +113,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
+    <div className="rounded-lg border border-dashed border-line bg-surface px-6 py-10 text-center">
       {icon && (
-        <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-subtle text-ink-subtle">
+        <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-md border border-line bg-subtle text-ink-muted">
           {icon}
         </div>
       )}
-      <div className="text-sm font-semibold text-ink">{title}</div>
+      <div className="font-display text-lg font-semibold text-ink">{title}</div>
       <p className="mx-auto mt-1 max-w-md text-xs text-ink-muted sm:text-sm">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -121,7 +130,7 @@ export function ErrorBanner({ message, action }: { message: string; action?: Rea
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger-border bg-danger-soft px-3.5 py-2.5 text-sm text-danger"
     >
       <div className="flex items-start gap-2">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

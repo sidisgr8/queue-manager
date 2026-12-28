@@ -293,7 +293,7 @@ export function AppShell({
         >
           <Link to={isBusiness ? "/overview" : "/discover"} className="flex items-center overflow-hidden">
             {collapsed ? (
-              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-ink text-xs font-bold text-white">
+              <div className="flex h-7 w-7 items-center justify-center rounded-sm bg-accent font-display text-sm font-semibold text-accent-ink">
                 Q
               </div>
             ) : (
@@ -339,7 +339,7 @@ export function AppShell({
                 </button>
               )}
               <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-white">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-accent-border/60 bg-accent-soft font-mono text-[11px] font-semibold text-accent-text">
                   {initials}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -467,7 +467,7 @@ export function AppShell({
                 >
                   <Bell className="h-4 w-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white tabular-nums">
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] font-bold text-accent-ink tabular-nums">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                   )}
@@ -535,7 +535,7 @@ export function AppShell({
                   aria-label="Account menu"
                   className="inline-flex h-8 items-center gap-2 rounded-md border border-line bg-surface pl-1 pr-2.5 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[10px] font-semibold text-white">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full border border-accent-border/60 bg-accent-soft font-mono text-[10px] font-semibold text-accent-text">
                     {initials}
                   </span>
                   <span className="hidden max-w-[110px] truncate sm:inline">{user.name}</span>
@@ -578,7 +578,7 @@ export function AppShell({
               <DropdownItem onClick={onSignOut}>
                 <LogOut className="h-3.5 w-3.5" /> Sign out
               </DropdownItem>
-              <DropdownItem className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={onSignOutAll}>
+              <DropdownItem className="text-danger hover:bg-danger-soft hover:text-danger" onClick={onSignOutAll}>
                 <ShieldAlert className="h-3.5 w-3.5" /> Sign out all devices
               </DropdownItem>
             </Dropdown>
@@ -587,12 +587,13 @@ export function AppShell({
 
         {/* Unverified Email Notice */}
         {!user.emailVerified && (
-          <div className="border-b border-amber-200 bg-amber-50/80 px-4 py-2 sm:px-6 lg:px-8">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+          <div className="border-b border-accent-border/60 bg-accent-soft/55 px-4 py-2 sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs text-accent-text">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>
-                  Please verify <strong>{user.email}</strong> to secure your account and enable all actions.
+                  Please verify <strong className="text-ink">{user.email}</strong> to secure your
+                  account and enable all actions.
                 </span>
               </div>
               <Button

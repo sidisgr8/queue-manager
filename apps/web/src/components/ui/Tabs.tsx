@@ -6,9 +6,6 @@ export interface TabItem<T extends string> {
   icon?: ReactNode;
 }
 
-/**
- * Minimal horizontal tab switcher (adapted from 21st.dev SaaS tab patterns).
- */
 export function Tabs<T extends string>({
   items,
   activeId,
@@ -37,9 +34,9 @@ export function Tabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13px] font-medium transition-colors duration-[110ms] cursor-pointer whitespace-nowrap ${
                 active
-                  ? "border-accent text-ink"
+                  ? "border-accent text-accent"
                   : "border-transparent text-ink-muted hover:border-line-strong hover:text-ink"
               }`}
             >
@@ -55,7 +52,7 @@ export function Tabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-line bg-subtle p-1 ${className}`}
+      className={`no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-line bg-lowest p-1 ${className}`}
     >
       {items.map((item) => {
         const active = item.id === activeId;
@@ -66,10 +63,10 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap sm:text-[13px] ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-[110ms] cursor-pointer whitespace-nowrap ${
               active
-                ? "bg-surface text-ink shadow-[var(--shadow-hairline)]"
-                : "text-ink-muted hover:text-ink"
+                ? "bg-accent text-accent-ink font-semibold"
+                : "text-ink-muted hover:text-ink hover:bg-subtle"
             }`}
           >
             {item.icon}

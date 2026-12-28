@@ -336,22 +336,24 @@ export function OwnerOverviewPage({ user }: { user: PublicUser }) {
                       <BarChart data={forecastQuery.data.forecast.points}>
                         <XAxis
                           dataKey="hourLabel"
-                          tick={{ fontSize: 10, fill: "#71717a" }}
+                          tick={{ fontSize: 10, fill: "#94a3b8" }}
                           axisLine={false}
                           tickLine={false}
                         />
                         <Tooltip
+                          cursor={{ fill: "rgba(255,255,255,0.04)" }}
                           contentStyle={{
                             fontSize: 11,
                             borderRadius: 6,
-                            border: "1px solid #e4e4e0",
-                            boxShadow: "0 4px 12px rgba(17,17,19,0.08)",
+                            border: "1px solid #26303d",
+                            backgroundColor: "#181e27",
+                            color: "#f1f5f9",
                           }}
                         />
                         <Bar
                           dataKey="expectedArrivals"
                           name="Expected"
-                          fill="#4f46e5"
+                          fill="#f59e0b"
                           radius={[3, 3, 0, 0]}
                         />
                       </BarChart>
@@ -398,19 +400,21 @@ export function OwnerOverviewPage({ user }: { user: PublicUser }) {
               <div className="h-52 w-full min-w-0 overflow-hidden">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={s.dailyTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e0" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#71717a" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#26303d" vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} />
                     <Tooltip
+                      cursor={{ fill: "rgba(255,255,255,0.04)" }}
                       contentStyle={{
                         fontSize: 12,
                         borderRadius: 6,
-                        border: "1px solid #e4e4e0",
-                        boxShadow: "0 4px 12px rgba(17,17,19,0.08)",
+                        border: "1px solid #26303d",
+                        backgroundColor: "#181e27",
+                        color: "#f1f5f9",
                       }}
                     />
-                    <Bar dataKey="joined" name="Joined" fill="#4f46e5" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="served" name="Served" fill="#10b981" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="joined" name="Joined" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="served" name="Served" fill="#34d399" radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

@@ -805,7 +805,7 @@ export function ManagerConsolePage({
                                 size="sm"
                                 variant="ghost"
                                 aria-label="Mark no-show"
-                                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                                className="text-danger hover:bg-danger-soft hover:text-danger"
                                 onClick={() =>
                                   ticketActionMutation.mutate({
                                     queueId: q.id,

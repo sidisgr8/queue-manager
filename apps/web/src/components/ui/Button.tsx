@@ -19,21 +19,21 @@ export function Button({
   ...props
 }: ButtonProps) {
   const base =
-    "inline-flex items-center justify-center gap-1.5 font-medium rounded-md border transition-all duration-150 cursor-pointer select-none whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]";
+    "inline-flex items-center justify-center gap-1.5 font-medium rounded-md border transition-colors duration-[110ms] ease-out cursor-pointer select-none whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:opacity-45 disabled:cursor-not-allowed";
 
   const sizes: Record<ButtonSize, string> = {
     sm: "px-2.5 py-1.5 text-xs",
-    md: "px-3.5 py-2 text-sm",
+    md: "px-3.5 py-2 text-[13px]",
     lg: "px-5 py-2.5 text-sm",
   };
 
   const variants: Record<ButtonVariant, string> = {
-    primary: "bg-accent border-accent text-white shadow-[var(--shadow-hairline)] hover:bg-accent-hover hover:border-accent-hover",
-    dark: "bg-ink border-ink text-white shadow-[var(--shadow-hairline)] hover:bg-[#232329] hover:border-[#232329]",
-    secondary: "bg-surface border-line-strong text-ink shadow-[var(--shadow-hairline)] hover:bg-subtle",
-    danger: "bg-surface border-red-200 text-red-700 hover:bg-red-50",
-    ghost: "bg-transparent border-transparent text-ink-muted hover:bg-subtle hover:text-ink",
-    link: "bg-transparent border-transparent text-accent hover:underline p-0 h-auto",
+    primary: "bg-accent border-accent text-accent-ink font-semibold hover:bg-accent-hover hover:border-accent-hover",
+    dark: "bg-mint border-mint text-[#04261B] font-semibold hover:bg-[#4ade80] hover:border-[#4ade80]",
+    secondary: "bg-subtle border-line text-ink hover:border-accent hover:bg-elevated",
+    danger: "bg-subtle border-line text-danger hover:border-danger hover:bg-danger-soft",
+    ghost: "bg-transparent border-transparent text-ink-muted hover:bg-elevated hover:text-ink",
+    link: "bg-transparent border-transparent text-sky hover:underline p-0 h-auto",
   };
 
   return (

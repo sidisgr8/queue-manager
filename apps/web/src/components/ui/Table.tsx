@@ -10,7 +10,7 @@ export function Table({ children, className = "" }: { children: ReactNode; class
 
 export function TableHead({ children }: { children: ReactNode }) {
   return (
-    <thead className="border-b border-line bg-subtle/80 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+    <thead className="border-b border-line bg-lowest/70 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
       {children}
     </thead>
   );
@@ -27,7 +27,7 @@ export function TableRow({
   children: ReactNode;
   className?: string;
 }) {
-  return <tr className={`transition-colors hover:bg-canvas ${className}`}>{children}</tr>;
+  return <tr className={`transition-colors duration-[110ms] hover:bg-elevated/60 ${className}`}>{children}</tr>;
 }
 
 export function TableHeaderCell({

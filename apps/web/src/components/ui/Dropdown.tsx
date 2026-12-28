@@ -34,11 +34,7 @@ export function Dropdown({
 
   return (
     <div ref={ref} className="relative inline-block">
-      <div
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-      >
+      <div onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu">
         {trigger}
       </div>
       {open && (
@@ -67,7 +63,7 @@ export function DropdownItem({
     <button
       type="button"
       role="menuitem"
-      className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-ink-muted transition-colors hover:bg-subtle hover:text-ink cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:bg-subtle focus-visible:text-ink ${className}`}
+      className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-ink-muted transition-colors duration-[110ms] hover:bg-elevated hover:text-ink cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:bg-elevated focus-visible:text-ink ${className}`}
       {...props}
     >
       {children}

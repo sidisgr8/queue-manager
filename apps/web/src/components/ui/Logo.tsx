@@ -1,6 +1,5 @@
 export function QueueSysLogo({
   size = "md",
-  theme = "light",
   showWordmark = true,
   className = "",
 }: {
@@ -9,36 +8,32 @@ export function QueueSysLogo({
   showWordmark?: boolean;
   className?: string;
 }) {
-  const dim = size === "sm" ? 20 : size === "lg" ? 28 : 24;
+  const box =
+    size === "sm"
+      ? "h-6 w-6 text-sm"
+      : size === "lg"
+        ? "h-8 w-8 text-lg"
+        : "h-7 w-7 text-[15px]";
   const textClass =
     size === "sm"
-      ? "text-sm font-semibold tracking-tight"
+      ? "text-[17px]"
       : size === "lg"
-        ? "text-lg font-semibold tracking-tight"
-        : "text-[15px] font-semibold tracking-tight";
-  const ink = theme === "dark" ? "text-dark-ink" : "text-ink";
-  const bgFill = theme === "dark" ? "#1b1b23" : "#111113";
-  const stroke = theme === "dark" ? "#323242" : "#111113";
+        ? "text-[22px]"
+        : "text-[20px]";
 
   return (
-    <span className={`inline-flex items-center gap-2 select-none ${ink} ${className}`}>
-      <svg
-        width={dim}
-        height={dim}
-        viewBox="0 0 28 28"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
+    <span className={`inline-flex items-center gap-2 select-none text-ink ${className}`}>
+      <span
         aria-hidden="true"
-        className="shrink-0"
+        className={`flex shrink-0 items-center justify-center rounded-sm bg-accent font-display font-semibold leading-none text-accent-ink ${box}`}
       >
-        <rect x="0.75" y="0.75" width="26.5" height="26.5" rx="7" fill={bgFill} stroke={stroke} strokeWidth="1.5" />
-        {/* Three kinetic queue bars: waiting → next → active */}
-        <rect x="6" y="7.5" width="8" height="2.6" rx="1.3" fill="#FFFFFF" fillOpacity="0.48" />
-        <rect x="6" y="12.7" width="12" height="2.6" rx="1.3" fill="#FFFFFF" fillOpacity="0.82" />
-        <rect x="6" y="17.9" width="16" height="2.6" rx="1.3" fill="#6366F1" />
-        <circle cx="20.7" cy="8.8" r="1.5" fill="#10B981" />
-      </svg>
-      {showWordmark && <span className={textClass}>QueueSys</span>}
+        Q
+      </span>
+      {showWordmark && (
+        <span className={`font-display font-semibold tracking-tight leading-none ${textClass}`}>
+          QueueSys
+        </span>
+      )}
     </span>
   );
 }

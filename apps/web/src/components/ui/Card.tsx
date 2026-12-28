@@ -8,9 +8,7 @@ export function Card({
   children: ReactNode;
 }) {
   return (
-    <div
-      className={`min-w-0 rounded-lg border border-line bg-surface shadow-[var(--shadow-hairline)] ${className}`}
-    >
+    <div className={`min-w-0 rounded-lg border border-line bg-surface ${className}`}>
       {children}
     </div>
   );
@@ -23,9 +21,7 @@ export function CardHeader({
   className?: string;
   children: ReactNode;
 }) {
-  return (
-    <div className={`border-b border-line px-4 py-3.5 ${className}`}>{children}</div>
-  );
+  return <div className={`border-b border-line px-4 py-3.5 ${className}`}>{children}</div>;
 }
 
 export function CardContent({
@@ -46,6 +42,8 @@ export function CardFooter({
   children: ReactNode;
 }) {
   return (
-    <div className={`border-t border-line bg-canvas px-4 py-2.5 ${className}`}>{children}</div>
+    <div className={`border-t border-dashed border-line bg-subtle px-4 py-2.5 ${className}`}>
+      {children}
+    </div>
   );
 }
