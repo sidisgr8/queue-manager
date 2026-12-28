@@ -6,6 +6,7 @@ import type {
 } from "@queuesys/contracts";
 import type { AppEnv } from "../../config/env.js";
 import { QueueModel } from "../queues/queue.model.js";
+import { QueueEventModel } from "../queues/queueEvent.model.js";
 import { PredictionRecordModel } from "./prediction.model.js";
 
 function computeBaseline(input: {
@@ -105,16 +106,26 @@ export class AiService {
     };
   }
 
-  async forecastDemand(queueId: string): Promise<{
+  async forecastDemand(
+    queueId: string,
+    tzOffsetMinutes = 0,
+  ): Promise<{
     queueId: string;
     modelSource: "ml_service" | "baseline_fallback";
     points: DemandForecastPoint[];
   }> {
+    const tzOffset =
+      Number.isFinite(tzOffsetMinutes) && Math.abs(tzOffsetMinutes) <= 840
+        ? tzOffsetMinutes
+        : 0;
+    const localNow = new Date(Date.now() - tzOffset * 60_000);
+    const nowHour = localNow.getUTCHours();
+    const localDayOfWeek = localNow.getUTCDay();
+
     const queue = mongoose.isValidObjectId(queueId)
       ? await QueueModel.findById(queueId).select("avgServiceTimeMinutes").lean()
       : null;
     const avgService = queue?.avgServiceTimeMinutes ?? 5;
-    const nowHour = new Date().getHours();
 
     if (this.env.AI_SERVICE_URL) {
       try {
@@ -123,11 +134,11 @@ export class AiService {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             start_hour: nowHour,
-            day_of_week: new Date().getDay(),
+            day_of_week: localDayOfWeek,
             horizon_hours: 6,
             avg_service_time_minutes: avgService,
           }),
-          signal: AbortSignal.timeout(2500),
+          signal: AbortSignal.timeout(6000),
         });
         if (res.ok) {
           const data = (await res.json()) as {
@@ -150,13 +161,36 @@ export class AiService {
           };
         }
       } catch {
-        // Fallback below
+        // Fallback below to real historical QueueEvent averages
       }
+    }
+
+    // Honest historical baseline derived from actual QueueEvent join records (past 30 days)
+    const hourlyTotals = new Array<number>(24).fill(0);
+    let distinctDays = 1;
+    if (mongoose.isValidObjectId(queueId)) {
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const joinEvents = await QueueEventModel.find({
+        queueId: new mongoose.Types.ObjectId(queueId),
+        type: "ticket_joined",
+        createdAt: { $gte: since },
+      })
+        .select("createdAt")
+        .lean();
+
+      const days = new Set<string>();
+      for (const ev of joinEvents) {
+        const shifted = new Date(ev.createdAt.getTime() - tzOffset * 60_000);
+        const h = shifted.getUTCHours();
+        hourlyTotals[h] = (hourlyTotals[h] ?? 0) + 1;
+        days.add(shifted.toISOString().slice(0, 10));
+      }
+      distinctDays = Math.max(1, days.size);
     }
 
     const points: DemandForecastPoint[] = Array.from({ length: 6 }, (_, i) => {
       const hour = (nowHour + i) % 24;
-      const expectedArrivals = hour >= 11 && hour <= 14 ? 8 : hour >= 17 && hour <= 20 ? 10 : 4;
+      const expectedArrivals = Math.round(((hourlyTotals[hour] ?? 0) / distinctDays) * 10) / 10;
       return {
         hourOffset: i,
         hourLabel: `${String(hour).padStart(2, "0")}:00`,

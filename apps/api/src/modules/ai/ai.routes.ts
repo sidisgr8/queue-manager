@@ -25,7 +25,9 @@ export function createAiRouter(aiService: AiService, authenticate: RequestHandle
     try {
       const queueId = req.params.queueId;
       if (typeof queueId !== "string" || !queueId) throw AppError.badRequest("Missing queueId");
-      const forecast = await aiService.forecastDemand(queueId);
+      const tzRaw = typeof req.query.tzOffset === "string" ? Number(req.query.tzOffset) : 0;
+      const tzOffsetMinutes = Number.isFinite(tzRaw) ? tzRaw : 0;
+      const forecast = await aiService.forecastDemand(queueId, tzOffsetMinutes);
       res.json({ forecast });
     } catch (err) {
       next(err);

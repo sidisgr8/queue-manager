@@ -64,7 +64,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
   const forecastQueueId = selectedQueueId !== "all" ? selectedQueueId : queues[0]?.id;
 
   const forecastQuery = useQuery({
-    queryKey: ["ai-forecast", forecastQueueId],
+    queryKey: ["ai-forecast", forecastQueueId, tzOffset],
     enabled: Boolean(forecastQueueId),
     queryFn: () =>
       apiRequest<{
@@ -72,7 +72,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
           modelSource: "ml_service" | "baseline_fallback";
           points: DemandForecastPoint[];
         };
-      }>(`/ai/queues/${forecastQueueId}/forecast`),
+      }>(`/ai/queues/${forecastQueueId}/forecast?tzOffset=${tzOffset}`),
   });
 
   const exportCsv = async () => {
@@ -156,8 +156,8 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             />
             <StatMetric
               label="Avg serve time"
-              value={formatDuration(s.avgServiceSeconds)}
-              hint="Call → Served"
+              value={s.avgServiceSeconds > 0 ? formatDuration(s.avgServiceSeconds) : "—"}
+              hint={s.avgServiceSeconds > 0 ? "Call → Served" : "Use Call Next → Serve"}
             />
             <StatMetric
               label="Avg total time"
@@ -222,17 +222,23 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
               )}
             </div>
             {forecastQuery.data ? (
-              <div className="h-52">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={forecastQuery.data.forecast.points}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4df" vertical={false} />
-                    <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#71717a" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
-                    <Tooltip />
-                    <Bar dataKey="expectedArrivals" name="Expected arrivals" fill="#2f6f7e" radius={[3, 3, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              forecastQuery.data.forecast.points.every((p) => p.expectedArrivals === 0) ? (
+                <div className="flex h-40 items-center justify-center rounded-md border border-dashed border-line bg-canvas text-xs text-ink-subtle">
+                  Not enough historical ticket joins for the next 6 hours yet. More live traffic will populate this forecast.
+                </div>
+              ) : (
+                <div className="h-52">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={forecastQuery.data.forecast.points}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4df" vertical={false} />
+                      <XAxis dataKey="hourLabel" tick={{ fontSize: 11, fill: "#71717a" }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#71717a" }} />
+                      <Tooltip />
+                      <Bar dataKey="expectedArrivals" name="Expected arrivals" fill="#2f6f7e" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )
             ) : (
               <EmptyState title="No queue to forecast" description="Create a queue to view demand forecasts." />
             )}
@@ -269,7 +275,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                         <td className="px-4 py-2.5 tabular-nums">{q.abandoned}</td>
                         <td className="px-4 py-2.5 tabular-nums">{q.waiting}</td>
                         <td className="px-4 py-2.5 tabular-nums">{formatDuration(q.avgWaitSeconds)}</td>
-                        <td className="px-4 py-2.5 tabular-nums">{formatDuration(q.avgServiceSeconds)}</td>
+                        <td className="px-4 py-2.5 tabular-nums">{q.avgServiceSeconds > 0 ? formatDuration(q.avgServiceSeconds) : "—"}</td>
                       </tr>
                     ))}
                   </tbody>
