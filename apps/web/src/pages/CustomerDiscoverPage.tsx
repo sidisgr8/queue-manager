@@ -124,10 +124,16 @@ export function CustomerDiscoverPage({
       );
     }
     if (sortBy === "shortest-wait") {
-      return [...filtered].sort(
-        (a, b) =>
-          a.waitingCount * a.avgServiceTimeMinutes - b.waitingCount * b.avgServiceTimeMinutes,
-      );
+      return [...filtered].sort((a, b) => {
+        // Always rank open queues ahead of paused/closed queues for shortest wait
+        const aOpen = a.status === "open" ? 0 : 1;
+        const bOpen = b.status === "open" ? 0 : 1;
+        if (aOpen !== bOpen) return aOpen - bOpen;
+        return (
+          a.estimatedWaitMinutes - b.estimatedWaitMinutes ||
+          a.waitingCount - b.waitingCount
+        );
+      });
     }
     if (sortBy === "nearest") {
       return [...filtered].sort((a, b) => {
@@ -206,30 +212,42 @@ export function CustomerDiscoverPage({
             </div>
           </div>
 
-          <div
-            className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap"
-            role="tablist"
-            aria-label="Category filter"
-          >
-            {["All", ...CATEGORIES].map((cat) => {
-              const active = category === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setCategory(cat)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-[110ms] cursor-pointer ${
-                    active
-                      ? "bg-accent text-accent-ink"
-                      : "border border-line bg-subtle text-ink-muted hover:border-accent hover:text-ink"
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap"
+              role="tablist"
+              aria-label="Category filter"
+            >
+              {["All", ...CATEGORIES].map((cat) => {
+                const active = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCategory(cat)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-[110ms] cursor-pointer ${
+                      active
+                        ? "bg-accent text-accent-ink"
+                        : "border border-line bg-subtle text-ink-muted hover:border-accent hover:text-ink"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            {sortBy === "nearest" && !userLoc && (
+              <button
+                type="button"
+                onClick={() => requestLocation(true)}
+                className="inline-flex items-center gap-1 rounded-md border border-sky/40 bg-sky-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-ink hover:border-sky cursor-pointer"
+              >
+                <MapPin className="h-3 w-3" /> Enable GPS
+              </button>
+            )}
           </div>
         </div>
 
@@ -304,6 +322,15 @@ export function CustomerDiscoverPage({
                 >
                   {/* Main Ticket Stub (8 cols on desktop) */}
                   <div className="flex min-w-0 flex-col justify-between gap-4 p-5 sm:col-span-7 lg:col-span-8">
+                    {q.image && (
+                      <div className="overflow-hidden rounded-md border border-line bg-lowest">
+                        <img
+                          src={q.image}
+                          alt={q.name}
+                          className="h-36 w-full object-cover"
+                        />
+                      </div>
+                    )}
                     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                       <div className="min-w-0 flex-1">
                         <div className="mb-1.5 flex flex-wrap items-center gap-2">
@@ -318,16 +345,20 @@ export function CustomerDiscoverPage({
                         <p className="truncate text-sm text-ink-muted">{q.tenantName}</p>
                       </div>
 
-                      <div className="flex items-baseline gap-2 sm:block sm:shrink-0 sm:text-right tabular-nums">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block sm:shrink-0 sm:text-right tabular-nums">
                         <span
                           className={`font-mono text-lg font-bold leading-tight whitespace-nowrap sm:block ${
                             isOpen ? "text-mint" : "text-ink-muted"
                           }`}
                         >
-                          {q.waitingCount} waiting
+                          {!isOpen
+                            ? `${q.waitingCount} in line`
+                            : q.estimatedWaitMinutes === 0
+                              ? "No wait"
+                              : `~${q.estimatedWaitMinutes} min wait`}
                         </span>
                         <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
-                          ~{q.avgServiceTimeMinutes} min/person
+                          {q.waitingCount} waiting · ~{q.avgServiceTimeMinutes}m pace
                           {q.maxCapacity !== null && ` · Cap ${q.maxCapacity}`}
                         </span>
                       </div>
@@ -414,7 +445,7 @@ export function CustomerDiscoverPage({
                       <div className="flex h-full flex-col justify-between gap-2.5">
                         <input
                           type="text"
-                          placeholder="Optional note (e.g. party of 2)"
+                          placeholder="Note (e.g. reason, booking ID, or group size)"
                           value={notes[q.id] ?? ""}
                           disabled={isFull}
                           onChange={(e) =>
@@ -555,8 +586,8 @@ export function CustomerDiscoverPage({
             Remote Check-In
           </span>
           <p className="text-[13px] leading-relaxed text-ink-muted">
-            Add an optional arrival note — such as party size or booking reference — before joining.
-            Live position updates arrive automatically without refreshing.
+            Add an optional note — such as appointment type, order ID, or group size — before
+            joining. Live wait times adjust automatically from each ticket&apos;s expected pace.
           </p>
         </section>
       </aside>

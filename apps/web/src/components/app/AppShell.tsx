@@ -293,9 +293,7 @@ export function AppShell({
         >
           <Link to={isBusiness ? "/overview" : "/discover"} className="flex items-center overflow-hidden">
             {collapsed ? (
-              <div className="flex h-7 w-7 items-center justify-center rounded-sm bg-accent font-display text-sm font-semibold text-accent-ink">
-                Q
-              </div>
+              <QueueSysLogo size="sm" showWordmark={false} />
             ) : (
               <QueueSysLogo size="sm" />
             )}

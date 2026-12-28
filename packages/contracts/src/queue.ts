@@ -114,6 +114,7 @@ export const QueueViewSchema = z.object({
   ticketPrefix: z.string(),
   totalServed: z.number(),
   waitingCount: z.number(),
+  estimatedWaitMinutes: z.number(),
   location: z.object({
     address: z.string(),
     lat: z.number().nullable(),

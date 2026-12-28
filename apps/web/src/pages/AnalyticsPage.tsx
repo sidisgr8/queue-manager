@@ -17,10 +17,10 @@ import {
   YAxis,
 } from "recharts";
 import {
-  Activity,
   CheckCircle2,
   Clock,
   Download,
+  Flame,
   RefreshCw,
   Sparkles,
   Timer,
@@ -126,8 +126,9 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Operational Insights"
         title="Analytics"
-        description="Live operational metrics derived from ticket timestamps and queue events in your local timezone."
+        description="Metrics computed directly from ticket records in your local timezone — no orphaned events or diluted averages."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -145,7 +146,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
         }
       />
 
-      {/* Dedicated Horizontal Filter Bar */}
+      {/* Horizontal Filter Toolbar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Select
@@ -173,8 +174,8 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             <option value="all">All time</option>
           </Select>
         </div>
-        <span className="text-[11px] text-ink-subtle">
-          Local timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}
+        <span className="font-mono text-[11px] text-ink-muted">
+          TZ: {Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}
         </span>
       </div>
 
@@ -212,47 +213,73 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
 
       {s && (
         <div className="space-y-6">
-          {/* KPI Strip */}
+          {/* Primary KPI Strip */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
             <StatMetric
               label="Tickets joined"
               value={s.totalJoined}
-              hint="New tickets issued"
+              hint={s.avgDailyJoined > 0 ? `~${s.avgDailyJoined}/active day` : "No tickets yet"}
               icon={<Users className="h-3.5 w-3.5" />}
               tone="accent"
             />
             <StatMetric
-              label="Served"
-              value={s.totalServed}
-              hint="Marked completed"
+              label="Completion rate"
+              value={`${s.completionRate}%`}
+              hint={`${s.totalServed} served of ${s.totalServed + s.totalAbandoned} closed`}
               icon={<CheckCircle2 className="h-3.5 w-3.5" />}
               tone="mint"
             />
             <StatMetric
               label="Abandonment"
               value={`${s.abandonmentRate}%`}
-              hint={`${s.totalAbandoned} left / no-show`}
+              hint={`${s.leftCount} left · ${s.noShowCount} no-show`}
               icon={<TrendingDown className="h-3.5 w-3.5" />}
               tone={s.abandonmentRate > 20 ? "warning" : "default"}
             />
             <StatMetric
               label="Avg wait"
               value={formatDuration(s.avgWaitSeconds)}
-              hint="Join → Call"
+              hint={`Median ${formatDuration(s.medianWaitSeconds)}`}
               icon={<Clock className="h-3.5 w-3.5" />}
             />
             <StatMetric
               label="Avg serve time"
-              value={s.avgServiceSeconds > 0 ? formatDuration(s.avgServiceSeconds) : "—"}
-              hint={s.avgServiceSeconds > 0 ? "Call → Served" : "Use Call Next → Serve"}
+              value={s.measuredServiceCount > 0 ? formatDuration(s.avgServiceSeconds) : "—"}
+              hint={
+                s.measuredServiceCount > 0
+                  ? `From ${s.measuredServiceCount} called ticket${s.measuredServiceCount === 1 ? "" : "s"}`
+                  : "Use Call Next → Serve"
+              }
               icon={<Timer className="h-3.5 w-3.5" />}
             />
             <StatMetric
-              label="Avg total time"
-              value={formatDuration(s.avgTurnaroundSeconds)}
-              hint="Join → Served"
-              icon={<Activity className="h-3.5 w-3.5" />}
+              label="Peak hour"
+              value={s.peakHourLabel ?? "—"}
+              hint={s.peakHourCount > 0 ? `${s.peakHourCount} arrivals` : "No arrivals yet"}
+              icon={<Flame className="h-3.5 w-3.5" />}
+              tone="warning"
             />
+          </div>
+
+          {/* Ticket Outcome Breakdown Strip */}
+          <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-surface p-3 sm:grid-cols-6">
+            {[
+              { label: "Served", value: s.totalServed, color: "text-mint" },
+              { label: "Active now", value: s.activeNow, color: "text-accent" },
+              { label: "Skipped", value: s.totalSkipped, color: "text-accent-text" },
+              { label: "Left", value: s.leftCount, color: "text-ink-muted" },
+              { label: "No-show", value: s.noShowCount, color: "text-danger" },
+              { label: "Cancelled", value: s.cancelledCount, color: "text-ink-muted" },
+            ].map((item) => (
+              <div key={item.label} className="rounded-md bg-lowest px-3 py-2 text-center">
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                  {item.label}
+                </div>
+                <div className={`mt-0.5 font-mono text-lg font-bold tabular-nums ${item.color}`}>
+                  {item.value}
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Primary Charts */}
@@ -260,7 +287,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             <Card>
               <CardHeader>
                 <h2 className="text-sm font-semibold text-ink">Peak Hours (Local Time)</h2>
-                <p className="text-xs text-ink-subtle">Ticket arrival distribution by hour</p>
+                <p className="text-xs text-ink-muted">Ticket arrival distribution by hour</p>
               </CardHeader>
               <CardContent className="min-w-0 overflow-hidden">
                 <div className="h-56 w-full min-w-0">
@@ -283,15 +310,13 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             </Card>
 
             <Card>
-              <CardHeader className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">Daily Volume Trend</h2>
-                  <p className="text-xs text-ink-subtle">Joined vs. served vs. abandoned</p>
-                </div>
+              <CardHeader>
+                <h2 className="text-sm font-semibold text-ink">Daily Volume Trend</h2>
+                <p className="text-xs text-ink-muted">Joined vs. served vs. abandoned</p>
               </CardHeader>
               <CardContent className="min-w-0 overflow-hidden">
                 {s.dailyTrend.length === 0 ? (
-                  <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-line bg-canvas text-xs text-ink-subtle">
+                  <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-line bg-lowest text-xs text-ink-muted">
                     No daily ticket activity in this period.
                   </div>
                 ) : (
@@ -326,7 +351,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                 <Sparkles className="h-4 w-4 text-accent" />
                 <div>
                   <h2 className="text-sm font-semibold text-ink">6-Hour Demand Forecast</h2>
-                  <p className="text-xs text-ink-subtle">
+                  <p className="text-xs text-ink-muted">
                     Expected hourly arrivals for{" "}
                     {queues.find((q) => q.id === forecastQueueId)?.name ?? "selected queue"}
                   </p>
@@ -347,7 +372,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             <CardContent className="min-w-0 overflow-hidden">
               {forecastQuery.data ? (
                 forecastQuery.data.forecast.points.every((p) => p.expectedArrivals === 0) ? (
-                  <div className="flex h-40 items-center justify-center rounded-md border border-dashed border-line bg-canvas px-4 text-center text-xs text-ink-subtle">
+                  <div className="flex h-40 items-center justify-center rounded-md border border-dashed border-line bg-lowest px-4 text-center text-xs text-ink-muted">
                     Not enough historical ticket joins for the next 6 hours yet. More live traffic
                     will populate this forecast automatically.
                   </div>
@@ -383,7 +408,9 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             <Card className="lg:col-span-2">
               <CardHeader>
                 <h2 className="text-sm font-semibold text-ink">Queue Performance</h2>
-                <p className="text-xs text-ink-subtle">Per-queue throughput and duration averages</p>
+                <p className="text-xs text-ink-muted">
+                  Compare configured pace vs. actual wait/serve durations and completion rate
+                </p>
               </CardHeader>
               {s.queueBreakdown.length === 0 ? (
                 <CardContent>
@@ -399,25 +426,32 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                       <TableHeaderCell>Queue</TableHeaderCell>
                       <TableHeaderCell>Joined</TableHeaderCell>
                       <TableHeaderCell>Served</TableHeaderCell>
-                      <TableHeaderCell>Abandoned</TableHeaderCell>
-                      <TableHeaderCell>Active</TableHeaderCell>
+                      <TableHeaderCell>Rate</TableHeaderCell>
                       <TableHeaderCell>Avg wait</TableHeaderCell>
                       <TableHeaderCell>Avg serve</TableHeaderCell>
+                      <TableHeaderCell>Est. pace</TableHeaderCell>
                     </tr>
                   </TableHead>
                   <TableBody>
                     {s.queueBreakdown.map((q) => (
                       <TableRow key={q.queueId}>
-                        <TableCell className="font-medium text-ink">{q.queueName}</TableCell>
-                        <TableCell className="tabular-nums">{q.joined}</TableCell>
-                        <TableCell className="tabular-nums">{q.served}</TableCell>
-                        <TableCell className="tabular-nums">{q.abandoned}</TableCell>
-                        <TableCell className="tabular-nums">{q.waiting}</TableCell>
-                        <TableCell className="tabular-nums">
+                        <TableCell>
+                          <div className="font-medium text-ink">{q.queueName}</div>
+                          <div className="font-mono text-[10px] text-ink-muted">{q.category}</div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">{q.joined}</TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">{q.served}</TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {q.served + q.abandoned > 0 ? `${q.completionRate}%` : "—"}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
                           {formatDuration(q.avgWaitSeconds)}
                         </TableCell>
-                        <TableCell className="tabular-nums">
+                        <TableCell className="font-mono text-xs tabular-nums">
                           {q.avgServiceSeconds > 0 ? formatDuration(q.avgServiceSeconds) : "—"}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-ink-muted tabular-nums">
+                          {q.configuredAvgMinutes}m
                         </TableCell>
                       </TableRow>
                     ))}
@@ -429,10 +463,10 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
             <Card>
               <CardHeader>
                 <h2 className="text-sm font-semibold text-ink">Staff Activity</h2>
-                <p className="text-xs text-ink-subtle">Recorded actions in selected range</p>
+                <p className="text-xs text-ink-muted">Recorded actions in selected range</p>
               </CardHeader>
               {s.staffPerformance.length === 0 ? (
-                <CardContent className="py-10 text-center text-xs text-ink-subtle">
+                <CardContent className="py-10 text-center text-xs text-ink-muted">
                   No staff actions recorded in this period.
                 </CardContent>
               ) : (
@@ -444,7 +478,7 @@ export function AnalyticsPage({ onNotify }: { onNotify: (msg: string) => void })
                     >
                       <div className="min-w-0">
                         <div className="truncate font-medium text-ink">{st.name}</div>
-                        <div className="text-[11px] text-ink-subtle tabular-nums">
+                        <div className="font-mono text-[11px] text-ink-muted tabular-nums">
                           {st.actions} total actions
                         </div>
                       </div>

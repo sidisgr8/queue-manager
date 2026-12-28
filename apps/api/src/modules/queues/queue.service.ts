@@ -33,11 +33,43 @@ export interface ActorInfo {
   tenantId: string | null;
 }
 
+function computeNextJoinWaitMinutes(activeTickets: TicketDoc[]): number {
+  if (activeTickets.length === 0) return 0;
+  const nowMs = Date.now();
+  let totalMinutes = 0;
+  for (const t of activeTickets) {
+    const expected = Math.max(1, t.expectedMinutes || 1);
+    if (t.status === "called" || t.status === "serving") {
+      const startedAt = t.servingStartedAt ?? t.calledAt;
+      if (startedAt) {
+        const elapsedMin = Math.max(0, (nowMs - startedAt.getTime()) / 60_000);
+        // Remaining time for an in-progress ticket (at least 1 min while still active)
+        totalMinutes += Math.max(1, expected - elapsedMin);
+        continue;
+      }
+    }
+    totalMinutes += expected;
+  }
+  return Math.max(0, Math.round(totalMinutes));
+}
+
 function buildTicketViews(tickets: TicketDoc[]): TicketView[] {
+  const nowMs = Date.now();
   let cumulativeWait = 0;
   return tickets.map((t, index) => {
-    const estimatedWaitMinutes = index === 0 ? 0 : cumulativeWait;
-    cumulativeWait += t.expectedMinutes;
+    const estimatedWaitMinutes = index === 0 ? 0 : Math.round(cumulativeWait);
+    const expected = Math.max(1, t.expectedMinutes || 1);
+    if (t.status === "called" || t.status === "serving") {
+      const startedAt = t.servingStartedAt ?? t.calledAt;
+      if (startedAt) {
+        const elapsedMin = Math.max(0, (nowMs - startedAt.getTime()) / 60_000);
+        cumulativeWait += Math.max(1, expected - elapsedMin);
+      } else {
+        cumulativeWait += expected;
+      }
+    } else {
+      cumulativeWait += expected;
+    }
     return {
       id: t._id.toString(),
       queueId: t.queueId.toString(),
@@ -97,6 +129,7 @@ function toQueueView(queue: QueueDoc, activeTickets: TicketDoc[]): QueueView {
     ticketPrefix: queue.ticketPrefix,
     totalServed: queue.totalServed,
     waitingCount: activeTickets.length,
+    estimatedWaitMinutes: computeNextJoinWaitMinutes(activeTickets),
     location: {
       address: queue.location?.address ?? "",
       lat: queue.location?.lat ?? null,

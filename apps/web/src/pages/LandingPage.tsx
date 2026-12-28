@@ -1,47 +1,109 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Menu, RotateCcw, X } from "lucide-react";
+import { ArrowRight, Menu, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { QueueSysLogo } from "../components/ui";
 
-interface PreviewVenue {
-  id: string;
-  title: string;
-  meta: string;
-  waiting: number;
-  pace: number;
-  status: "OPEN" | "PAUSED";
+type IndustryKey = "clinic" | "bank" | "restaurant" | "service";
+
+interface IndustryDemo {
+  key: IndustryKey;
+  label: string;
+  queueName: string;
+  venue: string;
+  location: string;
+  ticketCode: string;
+  counter: string;
+  paceMin: number;
+  initialWaiting: number;
+  secondaryName: string;
+  secondaryMeta: string;
+  secondaryWaiting: number;
 }
 
-const INITIAL_VENUES: PreviewVenue[] = [
-  { id: "pizza", title: "Pizza · Spice Oven Kitchen", meta: "MG Road · ~6 min/person", waiting: 4, pace: 6, status: "OPEN" },
-  { id: "rx", title: "Prescription Pickup · Apollo Care", meta: "Koregaon Park · ~3 min/person", waiting: 1, pace: 3, status: "OPEN" },
-];
+const INDUSTRY_DEMOS: Record<IndustryKey, IndustryDemo> = {
+  clinic: {
+    key: "clinic",
+    label: "Clinic",
+    queueName: "General Checkup",
+    venue: "City Care Clinic",
+    location: "Desk A · Wing 1",
+    ticketCode: "H-004",
+    counter: "Room 2",
+    paceMin: 5,
+    initialWaiting: 4,
+    secondaryName: "Diagnostics & Lab",
+    secondaryMeta: "Ground Floor · ~8 min/visit",
+    secondaryWaiting: 2,
+  },
+  bank: {
+    key: "bank",
+    label: "Bank",
+    queueName: "Advisory Desk",
+    venue: "Metro Central Branch",
+    location: "Counter 4 · Main Hall",
+    ticketCode: "B-019",
+    counter: "Window 4",
+    paceMin: 9,
+    initialWaiting: 3,
+    secondaryName: "Express Teller",
+    secondaryMeta: "Lobby · ~3 min/visit",
+    secondaryWaiting: 5,
+  },
+  restaurant: {
+    key: "restaurant",
+    label: "Restaurant",
+    queueName: "Walk-in Tables",
+    venue: "Harbor Kitchen",
+    location: "Patio & Main Dining",
+    ticketCode: "T-012",
+    counter: "Host Stand",
+    paceMin: 10,
+    initialWaiting: 6,
+    secondaryName: "Takeaway Pickup",
+    secondaryMeta: "Side Counter · ~4 min/order",
+    secondaryWaiting: 2,
+  },
+  service: {
+    key: "service",
+    label: "Service Desk",
+    queueName: "Device Drop-off",
+    venue: "Northside Support Hub",
+    location: "Bay 3 · Level 2",
+    ticketCode: "S-027",
+    counter: "Bay 3",
+    paceMin: 6,
+    initialWaiting: 3,
+    secondaryName: "Document Pickup",
+    secondaryMeta: "Express Lane · ~2 min/visit",
+    secondaryWaiting: 1,
+  },
+};
 
 const CAPABILITIES = [
   {
     title: "Customer self-service",
     description:
-      "Visitors browse open nearby queues, compare estimated waits, add an arrival note, and join or leave remotely without downloading an app.",
+      "Visitors browse open nearby queues with photos and Google Maps links, add a short note, and join or leave remotely.",
   },
   {
-    title: "Intelligent wait-time predictions",
+    title: "Accurate wait-time estimates",
     description:
-      "Live estimates adapt continuously to service pace, active counters, and current line depth.",
+      "Queue wait times sum actual per-ticket durations and subtract elapsed serving time — so customers see realistic waits before joining.",
   },
   {
     title: "Demand forecasting",
     description:
-      "6-hour lookahead projections help managers plan capacity ahead of peak arrival waves.",
+      "6-hour arrival forecasts help owners and managers prepare staffing ahead of peak waves, using your own history as the baseline.",
   },
   {
-    title: "Business analytics",
+    title: "Event-backed analytics",
     description:
-      "Track throughput, average wait and service duration, abandonment rates, and peak hours across queues.",
+      "Track completion rate, median wait, true called-to-served durations, abandonment breakdown, peak hours, and CSV exports.",
   },
   {
-    title: "Secure multi-tenant architecture",
+    title: "Secure multi-tenant isolation",
     description:
-      "Isolated business workspaces with role-scoped access for front-desk staff, managers, owners, and admins.",
+      "Every business operates inside an isolated workspace with role-based access, audit logs, and private customer ticket views.",
   },
 ];
 
@@ -49,61 +111,71 @@ const STEPS = [
   {
     label: "Step 1",
     title: "Set up your business",
-    description: "Create your venue workspace with address, operating details, and pinned map coordinates.",
+    description: "Create your workspace with locations, pinned map coordinates, and queue photos so visitors recognize your desk.",
   },
   {
     label: "Step 2",
-    title: "Configure services & counters",
-    description: "Define queues, capacity limits, ticket prefixes, and expected service durations.",
+    title: "Configure services & pace",
+    description: "Set ticket prefixes, capacity limits, categories, and realistic per-ticket durations for every line you run.",
   },
   {
     label: "Step 3",
-    title: "Let customers join the queue",
-    description: "Visitors claim a digital ticket pass remotely via Discover with optional arrival notes.",
+    title: "Share live digital passes",
+    description: "Customers discover your queue, see accurate wait times, add visit notes, and hold a live pass from anywhere.",
   },
   {
     label: "Step 4",
-    title: "Monitor & manage in real time",
-    description: "Call tickets, pause lines, reorder priority, and track wait estimates live without refreshing.",
+    title: "Call, serve & improve",
+    description: "Run your desk from the keyboard-ready Staff Counter while analytics track real waits and peak hours automatically.",
   },
 ];
 
 const SOLUTIONS = [
   {
     title: "Clinics & healthcare",
-    description: "General checkups, diagnostics, and pharmacy pickups with calm waiting rooms.",
+    description: "Doctor checkups, lab diagnostics, and pharmacy pickups with calmer waiting rooms.",
+  },
+  {
+    title: "Banks & financial desks",
+    description: "Teller windows and advisory desks with clear paused, open, and priority control.",
+  },
+  {
+    title: "Retail & repair counters",
+    description: "Click-and-collect pickups, warranty drop-offs, fitting rooms, and returns.",
   },
   {
     title: "Restaurants & cafes",
-    description: "Table waitlists with party-size notes and accurate seating-pace estimates.",
+    description: "Table waitlists with group-size notes and realistic seating-pace estimates.",
   },
   {
-    title: "Retail stores",
-    description: "Click-and-collect counters, fitting rooms, and service drop-offs.",
-  },
-  {
-    title: "Banks",
-    description: "Teller windows and advisory desks with clear paused and open state control.",
-  },
-  {
-    title: "Service centres",
-    description: "Multi-counter intake, document verification, and customer callback alerts.",
+    title: "Events & service centres",
+    description: "Registration desks, document verification, campus offices, and intake bays.",
   },
 ];
 
 export function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [venues, setVenues] = useState<PreviewVenue[]>(INITIAL_VENUES);
+  const [industry, setIndustry] = useState<IndustryKey>("clinic");
   const [position, setPosition] = useState(3);
   const [ticketStatus, setTicketStatus] = useState<"waiting" | "called">("waiting");
 
-  const estMinutes = Math.max(0, (position - 1) * 5);
+  // Interactive wait-time simulator inside Capabilities
+  const [simQueueCount, setSimQueueCount] = useState(4);
+  const [simPace, setSimPace] = useState(5);
+
+  const demo = INDUSTRY_DEMOS[industry];
+  const estMinutes = Math.max(0, (position - 1) * demo.paceMin);
+
+  const switchIndustry = (next: IndustryKey) => {
+    setIndustry(next);
+    setPosition(3);
+    setTicketStatus("waiting");
+  };
 
   const advancePreview = () => {
     if (ticketStatus === "called") {
       setPosition(3);
       setTicketStatus("waiting");
-      setVenues(INITIAL_VENUES);
       return;
     }
     if (position <= 2) {
@@ -112,9 +184,6 @@ export function LandingPage() {
     } else {
       setPosition((p) => p - 1);
     }
-    setVenues((curr) =>
-      curr.map((v, i) => (i === 0 ? { ...v, waiting: Math.max(0, v.waiting - 1) } : v)),
-    );
   };
 
   return (
@@ -216,19 +285,20 @@ export function LandingPage() {
       </header>
 
       {/* Dramatic Hero */}
-      <section id="top" className="bg-ticket-stage border-b border-line">
+      <section id="top" className="bg-ticket-stage border-b border-line overflow-x-clip">
         <div className="mx-auto grid max-w-[1360px] items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
           {/* Hero Copy (6 cols) */}
           <div className="min-w-0 space-y-6 lg:col-span-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-line bg-subtle px-3.5 py-1">
               <span className="h-2 w-2 rounded-full bg-mint" />
               <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Virtual Queue &amp; Ticketing Platform
+                Built for Clinics, Banks, Retail &amp; More
               </span>
             </div>
 
-            <h1 className="font-display text-[38px] font-semibold leading-[1.08] tracking-tight text-ink sm:text-[48px] lg:text-[56px]">
-              Your business moves. Your queues should too.
+            <h1 className="font-display text-[38px] font-semibold leading-[1.06] tracking-tight text-ink sm:text-[50px] lg:text-[58px]">
+              Your business moves.{" "}
+              <span className="italic font-medium text-accent">Your queues</span> should too.
             </h1>
 
             <p className="max-w-prose text-base leading-relaxed text-ink-muted">
@@ -252,121 +322,167 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* Tactile Layered Live Ticket Pass & Departure Board Centerpiece (6 cols) */}
-          <div className="min-w-0 space-y-2.5 lg:col-span-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Interactive preview · Sample data
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
-                <span className="h-1.5 w-1.5 rounded-full bg-mint" />
-                Live Sync
+          {/* Stacked Multi-Industry Departure Board & Dual Ticket Pass Centerpiece */}
+          <div className="min-w-0 space-y-3 lg:col-span-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+                {(Object.keys(INDUSTRY_DEMOS) as IndustryKey[]).map((key) => {
+                  const active = industry === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => switchIndustry(key)}
+                      className={`shrink-0 rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? "bg-accent text-accent-ink"
+                          : "border border-line bg-surface text-ink-muted hover:border-accent hover:text-ink"
+                      }`}
+                    >
+                      {INDUSTRY_DEMOS[key].label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Sample preview
               </span>
             </div>
 
-            <div className="space-y-4 rounded-lg border border-line bg-surface p-4 sm:p-5">
-              {/* Departure Board Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Active Venue Board · Sample
-                </span>
-                <span className="font-mono text-[11px] font-semibold text-accent tabular-nums">
-                  3 OPEN · 1 PAUSED
-                </span>
-              </div>
+            <div className="relative">
+              {/* Subtle peeking background stub for tactile layered depth */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-2.5 left-4 right-4 hidden h-full rounded-lg border border-line bg-subtle/40 sm:block"
+              />
 
-              {/* Sample Board Rows */}
-              <div className="divide-y divide-line rounded-md border border-line bg-lowest">
-                {venues.map((v) => (
-                  <div key={v.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <div className="relative space-y-4 rounded-lg border border-line bg-surface p-4 shadow-[var(--shadow-panel)] sm:p-5">
+                {/* Departure Board Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                    {demo.venue} · Live Board
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-mint">
+                    <span className="h-1.5 w-1.5 rounded-full bg-mint" />
+                    Live Sync
+                  </span>
+                </div>
+
+                {/* Live Board Rows */}
+                <div className="divide-y divide-line rounded-md border border-line bg-lowest">
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                     <div className="min-w-0">
                       <span className="block truncate text-[14px] font-semibold text-ink">
-                        {v.title}
+                        {demo.queueName}
                       </span>
-                      <span className="font-mono text-[11px] text-ink-muted">{v.meta}</span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {demo.location} · ~{demo.paceMin} min/visit
+                      </span>
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
-                      <span className="block font-mono text-base font-bold text-mint sm:text-lg">
-                        {v.waiting} waiting
+                      <span className="block font-mono text-base font-bold text-mint">
+                        {Math.max(0, demo.initialWaiting - (3 - position))} waiting
                       </span>
                       <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mint-ink">
-                        {v.status}
+                        OPEN
                       </span>
                     </div>
                   </div>
-                ))}
-              </div>
-
-              {/* Tactile Perforated Boarding-Pass Ticket Stub */}
-              <div
-                className={`relative grid overflow-hidden rounded-lg border transition-colors duration-[110ms] sm:grid-cols-12 ${
-                  ticketStatus === "called"
-                    ? "border-mint bg-subtle"
-                    : "border-accent/70 bg-subtle"
-                }`}
-              >
-                <div className="flex flex-col justify-between gap-3 p-4 sm:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent">
-                      Customer Ticket Pass
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
-                        ticketStatus === "called"
-                          ? "bg-accent text-accent-ink"
-                          : "bg-mint-soft text-mint-ink"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          ticketStatus === "called" ? "bg-accent-ink" : "bg-mint"
-                        }`}
-                      />
-                      {ticketStatus === "called" ? "your turn" : "waiting"}
-                    </span>
-                  </div>
-                  <div>
-                    <h2 className="font-display text-xl font-semibold text-ink">General Checkup</h2>
-                    <p className="text-xs text-ink-muted">City Care Clinic · FC Road, Pune</p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={advancePreview}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink transition-colors hover:border-accent cursor-pointer"
-                    >
-                      {ticketStatus === "called" ? (
-                        <>
-                          <RotateCcw className="h-3 w-3" /> Reset preview
-                        </>
-                      ) : (
-                        <>Advance line →</>
-                      )}
-                    </button>
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <span className="block truncate text-[14px] font-semibold text-ink">
+                        {demo.secondaryName}
+                      </span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {demo.secondaryMeta}
+                      </span>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className="block font-mono text-base font-bold text-ink">
+                        {demo.secondaryWaiting} waiting
+                      </span>
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mint-ink">
+                        OPEN
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Tear-off Stub */}
-                <div className="relative flex flex-col items-center justify-center gap-1 border-t border-dashed border-line bg-elevated p-4 text-center sm:col-span-4 sm:border-l sm:border-t-0">
-                  <span
-                    aria-hidden="true"
-                    className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-left-1.5 sm:-top-1.5"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-bottom-1.5 sm:-left-1.5"
-                  />
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Ticket
-                  </span>
-                  <span className="font-mono text-[28px] font-bold leading-none text-accent tabular-nums">
-                    H-004
-                  </span>
-                  <span className="mt-0.5 font-mono text-[11px] font-semibold text-mint tabular-nums">
-                    {ticketStatus === "called"
-                      ? "Counter 1 · Now"
-                      : `Pos #${position} · ~${estMinutes}m`}
-                  </span>
+                {/* Foreground Tactile Perforated Ticket Pass */}
+                <div
+                  className={`relative grid overflow-hidden rounded-lg border transition-colors duration-[110ms] sm:grid-cols-12 ${
+                    ticketStatus === "called"
+                      ? "border-mint bg-subtle"
+                      : "border-accent/70 bg-subtle"
+                  }`}
+                >
+                  <div className="flex flex-col justify-between gap-3 p-4 sm:col-span-8">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent">
+                        Digital Ticket Pass
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                          ticketStatus === "called"
+                            ? "bg-accent text-accent-ink"
+                            : "bg-mint-soft text-mint-ink"
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            ticketStatus === "called" ? "bg-accent-ink" : "bg-mint"
+                          }`}
+                        />
+                        {ticketStatus === "called" ? "your turn" : "waiting"}
+                      </span>
+                    </div>
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-ink">
+                        {demo.queueName}
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        {demo.venue} · {demo.location}
+                      </p>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={advancePreview}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-line bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink transition-colors hover:border-accent cursor-pointer"
+                      >
+                        {ticketStatus === "called" ? (
+                          <>
+                            <RotateCcw className="h-3 w-3" /> Reset preview
+                          </>
+                        ) : (
+                          <>Advance line →</>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Tear-off Stub */}
+                  <div className="relative flex flex-col items-center justify-center gap-1 border-t border-dashed border-line bg-elevated p-4 text-center sm:col-span-4 sm:border-l sm:border-t-0">
+                    <span
+                      aria-hidden="true"
+                      className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-left-1.5 sm:-top-1.5"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-bottom-1.5 sm:-left-1.5"
+                    />
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Ticket
+                    </span>
+                    <span className="font-mono text-[28px] font-bold leading-none text-accent whitespace-nowrap tabular-nums">
+                      {demo.ticketCode}
+                    </span>
+                    <span className="mt-0.5 font-mono text-[11px] font-semibold text-mint tabular-nums">
+                      {ticketStatus === "called"
+                        ? `${demo.counter} · Now`
+                        : `Pos #${position} · ~${estMinutes}m`}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -374,7 +490,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Signature Feature Showcase */}
+      {/* Signature Feature Showcase + Interactive Wait Estimator */}
       <section
         id="product"
         className="mx-auto w-full max-w-[1360px] space-y-10 border-b border-line px-4 py-16 sm:px-6 lg:px-10"
@@ -391,36 +507,89 @@ export function LandingPage() {
           <div className="min-w-0 lg:col-span-5">
             <p className="text-sm leading-relaxed text-ink-muted">
               Every capability works together in one synchronized system — from remote customer
-              check-in to live staff dispatch and operational analytics.
+              check-in to live staff dispatch and honest, event-backed analytics.
             </p>
           </div>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Spotlight Stub (5 cols) */}
-          <div className="flex min-w-0 flex-col justify-between gap-8 rounded-lg border border-line bg-surface p-6 sm:p-8 lg:col-span-5">
-            <div className="space-y-4">
+          {/* Interactive Wait-Time Calculator Stub (5 cols) */}
+          <div className="flex min-w-0 flex-col justify-between gap-6 rounded-lg border border-accent/55 bg-surface p-6 sm:p-8 lg:col-span-5">
+            <div className="space-y-3">
               <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
-                Core Operations
+                Interactive Estimator · Demo
               </span>
               <h3 className="font-display text-[26px] font-semibold leading-snug text-ink">
-                Real-time queue management &amp; staff dispatch
+                Every new visitor sees the real wait before joining
               </h3>
               <p className="text-sm leading-relaxed text-ink-muted">
-                Open, pause, close, or reorder queues in real time. Staff call the next ticket from
-                a distraction-free desk interface while customer passes update instantaneously.
+                QueueSys computes wait times directly from each active ticket&apos;s expected
+                duration — adjust the line below to see how estimates update instantaneously.
               </p>
             </div>
-            <div className="space-y-3 border-t border-dashed border-line pt-5">
+
+            <div className="space-y-4 rounded-md border border-line bg-lowest p-4">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[14px] font-semibold text-ink">Multi-counter ready</span>
-                <span className="font-mono text-[11px] font-semibold text-accent">LIVE SYNC</span>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[14px] font-semibold text-ink">
-                  Staff &amp; manager workflows
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Active tickets
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-sky">ROLE-BASED</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Remove ticket"
+                    onClick={() => setSimQueueCount((c) => Math.max(0, c - 1))}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
+                    {simQueueCount}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Add ticket"
+                    onClick={() => setSimQueueCount((c) => Math.min(30, c + 1))}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Avg pace (min)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Decrease pace"
+                    onClick={() => setSimPace((p) => Math.max(1, p - 1))}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
+                    {simPace}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase pace"
+                    onClick={() => setSimPace((p) => Math.min(45, p + 1))}
+                    className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-baseline justify-between border-t border-dashed border-line pt-3">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                  Next joiner wait
+                </span>
+                <span className="font-mono text-2xl font-bold text-mint tabular-nums">
+                  {simQueueCount === 0 ? "No wait" : `~${simQueueCount * simPace} min`}
+                </span>
               </div>
             </div>
           </div>
@@ -477,7 +646,6 @@ export function LandingPage() {
         id="solutions"
         className="mx-auto grid w-full max-w-[1360px] items-start gap-10 border-b border-line px-4 py-16 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-10"
       >
-        {/* Industry Solutions (7 cols) */}
         <div className="min-w-0 space-y-6 lg:col-span-7">
           <div>
             <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
@@ -503,7 +671,7 @@ export function LandingPage() {
           </div>
         </div>
 
-        {/* AI Queue Intelligence Spotlight (5 cols) */}
+        {/* AI Queue Intelligence Spotlight */}
         <aside className="min-w-0 overflow-hidden rounded-lg border border-accent/55 bg-surface lg:col-span-5">
           <div className="relative flex items-center justify-between border-b border-dashed border-line bg-subtle px-5 py-3.5">
             <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
@@ -536,7 +704,7 @@ export function LandingPage() {
                 <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Baseline Model
                 </span>
-                <span className="text-xs text-ink-muted">Static historical average</span>
+                <span className="text-xs text-ink-muted">Your 30-day hourly ticket average</span>
               </div>
               <div className="h-px bg-line" />
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -603,10 +771,10 @@ export function LandingPage() {
               Clinics &amp; Healthcare
             </a>
             <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
-              Restaurants &amp; Cafes
+              Banks &amp; Financial Desks
             </a>
             <a href="#solutions" className="text-[13px] text-ink-muted hover:text-ink">
-              Retail &amp; Banks
+              Retail, Hospitality &amp; Events
             </a>
           </div>
 

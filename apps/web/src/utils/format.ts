@@ -77,3 +77,50 @@ export function extractCoordsFromMapsUrl(url: string): { lat: number; lng: numbe
   }
   return null;
 }
+
+/**
+ * Resize and compress a user-selected image on the client before uploading as a data URL.
+ */
+export async function compressImageToDataUrl(
+  file: File,
+  maxWidth = 900,
+  maxHeight = 560,
+  quality = 0.82,
+): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please select an image file (PNG, JPG, or WebP).");
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error("Image must be smaller than 10 MB.");
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("Invalid or corrupted image."));
+    el.src = rawDataUrl;
+  });
+
+  const ratio = Math.min(1, maxWidth / img.width, maxHeight / img.height);
+  const width = Math.max(1, Math.round(img.width * ratio));
+  const height = Math.max(1, Math.round(img.height * ratio));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return rawDataUrl;
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const webp = canvas.toDataURL("image/webp", quality);
+  if (webp.startsWith("data:image/webp")) return webp;
+  return canvas.toDataURL("image/jpeg", quality);
+}
+

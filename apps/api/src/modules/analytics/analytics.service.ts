@@ -19,6 +19,14 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return Math.round(sorted[mid]!);
+  return Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
+}
+
 /**
  * Shift UTC timestamp to viewer's local clock using JS getTimezoneOffset()
  * (e.g. IST UTC+5:30 has tzOffsetMinutes = -330, so local = utc - (-330m) = utc + 330m).
@@ -62,41 +70,15 @@ export async function getTenantAnalytics(
   const [events, tickets, queues] = await Promise.all([
     QueueEventModel.find(eventFilter).lean(),
     TicketModel.find(ticketFilter).lean(),
-    QueueModel.find(queueFilter).select("_id name").lean(),
+    QueueModel.find(queueFilter).select("_id name category avgServiceTimeMinutes").lean(),
   ]);
-
-  let totalJoined = 0;
-  let totalServed = 0;
-  let totalAbandoned = 0;
 
   const peakMap = new Array<number>(24).fill(0);
   const dailyMap = new Map<string, { joined: number; served: number; abandoned: number }>();
   const staffMap = new Map<string, { actions: number; servedCount: number }>();
 
+  // Track staff actions from QueueEvents (ticket documents don't store actorUserId per step)
   for (const ev of events) {
-    const local = toShiftedDate(ev.createdAt, tzOffset);
-    const dayKey = local.toISOString().slice(0, 10);
-    const day = dailyMap.get(dayKey) ?? { joined: 0, served: 0, abandoned: 0 };
-
-    if (ev.type === "ticket_joined") {
-      totalJoined += 1;
-      day.joined += 1;
-      const hour = local.getUTCHours();
-      peakMap[hour] = (peakMap[hour] ?? 0) + 1;
-    } else if (ev.type === "ticket_served") {
-      totalServed += 1;
-      day.served += 1;
-    } else if (
-      ev.type === "ticket_left" ||
-      ev.type === "ticket_cancelled" ||
-      ev.type === "ticket_no_show"
-    ) {
-      totalAbandoned += 1;
-      day.abandoned += 1;
-    }
-
-    dailyMap.set(dayKey, day);
-
     if (
       ev.actorUserId &&
       ["ticket_called", "ticket_served", "ticket_skipped", "ticket_no_show"].includes(ev.type)
@@ -109,6 +91,18 @@ export async function getTenantAnalytics(
     }
   }
 
+  // Derive counts, daily trends, peak hours, and durations consistently from live ticket records
+  // (avoids drift from deleted queues or events straddling range boundaries).
+  let totalJoined = 0;
+  let totalServed = 0;
+  let totalAbandoned = 0;
+  let totalSkipped = 0;
+  let activeNow = 0;
+  let leftCount = 0;
+  let noShowCount = 0;
+  let cancelledCount = 0;
+
+  const waitDurations: number[] = [];
   let waitSecSum = 0;
   let waitCount = 0;
   let serviceSecSum = 0;
@@ -122,6 +116,7 @@ export async function getTenantAnalytics(
       joined: number;
       served: number;
       abandoned: number;
+      skipped: number;
       waiting: number;
       waitSecSum: number;
       waitCount: number;
@@ -135,6 +130,7 @@ export async function getTenantAnalytics(
       joined: 0,
       served: 0,
       abandoned: 0,
+      skipped: 0,
       waiting: 0,
       waitSecSum: 0,
       waitCount: 0,
@@ -144,38 +140,81 @@ export async function getTenantAnalytics(
   }
 
   for (const t of tickets) {
+    totalJoined += 1;
+    const localJoin = toShiftedDate(t.joinedAt, tzOffset);
+    const dayKey = localJoin.toISOString().slice(0, 10);
+    const day = dailyMap.get(dayKey) ?? { joined: 0, served: 0, abandoned: 0 };
+    day.joined += 1;
+    const hour = localJoin.getUTCHours();
+    peakMap[hour] = (peakMap[hour] ?? 0) + 1;
+
     const qid = t.queueId.toString();
     const qs = queueStats.get(qid) ?? {
       joined: 0,
       served: 0,
       abandoned: 0,
+      skipped: 0,
       waiting: 0,
       waitSecSum: 0,
       waitCount: 0,
       serviceSecSum: 0,
       serviceCount: 0,
     };
-
     qs.joined += 1;
+
+    if (t.status === "served") {
+      totalServed += 1;
+      qs.served += 1;
+      day.served += 1;
+    } else if (t.status === "left") {
+      totalAbandoned += 1;
+      leftCount += 1;
+      qs.abandoned += 1;
+      day.abandoned += 1;
+    } else if (t.status === "no_show") {
+      totalAbandoned += 1;
+      noShowCount += 1;
+      qs.abandoned += 1;
+      day.abandoned += 1;
+    } else if (t.status === "cancelled") {
+      totalAbandoned += 1;
+      cancelledCount += 1;
+      qs.abandoned += 1;
+      day.abandoned += 1;
+    } else if (t.status === "skipped") {
+      totalSkipped += 1;
+      qs.skipped += 1;
+    }
+
+    if (ACTIVE_TICKET_STATUSES.includes(t.status)) {
+      activeNow += 1;
+      qs.waiting += 1;
+    }
+
+    dailyMap.set(dayKey, day);
 
     // Wait time: joinedAt -> calledAt (or completedAt when served directly without a separate Call step)
     const effectiveCalledAt = t.calledAt ?? (t.status === "served" ? t.completedAt : null);
     if (effectiveCalledAt) {
       const waitSec = Math.max(0, (effectiveCalledAt.getTime() - t.joinedAt.getTime()) / 1000);
+      waitDurations.push(waitSec);
       waitSecSum += waitSec;
       waitCount += 1;
       qs.waitSecSum += waitSec;
       qs.waitCount += 1;
     }
 
-    // Service time: servingStartedAt / calledAt -> completedAt (for served tickets)
+    // Service time: ONLY count tickets with a real Call/Serving step before Serve
+    // (excludes direct-serve clicks where calledAt === completedAt so averages aren't diluted to 0s).
     const serviceStart = t.servingStartedAt ?? t.calledAt;
     if (serviceStart && t.completedAt && t.status === "served") {
-      const serviceSec = Math.max(0, (t.completedAt.getTime() - serviceStart.getTime()) / 1000);
-      serviceSecSum += serviceSec;
-      serviceCount += 1;
-      qs.serviceSecSum += serviceSec;
-      qs.serviceCount += 1;
+      const serviceSec = (t.completedAt.getTime() - serviceStart.getTime()) / 1000;
+      if (serviceSec >= 1) {
+        serviceSecSum += serviceSec;
+        serviceCount += 1;
+        qs.serviceSecSum += serviceSec;
+        qs.serviceCount += 1;
+      }
     }
 
     // Total turnaround: joinedAt -> completedAt (for served tickets)
@@ -184,10 +223,6 @@ export async function getTenantAnalytics(
       turnaroundSecSum += turnSec;
       turnaroundCount += 1;
     }
-
-    if (t.status === "served") qs.served += 1;
-    if (["left", "cancelled", "no_show"].includes(t.status)) qs.abandoned += 1;
-    if (ACTIVE_TICKET_STATUSES.includes(t.status)) qs.waiting += 1;
 
     queueStats.set(qid, qs);
   }
@@ -199,25 +234,54 @@ export async function getTenantAnalytics(
       : [];
   const nameById = new Map(staffUsers.map((u) => [u._id.toString(), u.name]));
 
-  const abandonmentDenominator = totalJoined > 0 ? totalJoined : totalServed + totalAbandoned;
-  const abandonmentRate =
-    abandonmentDenominator > 0 ? round1((totalAbandoned / abandonmentDenominator) * 100) : 0;
+  // Rate denominators exclude currently active tickets so active visitors don't deflate completion rate
+  const resolvedCount = totalServed + totalAbandoned;
+  const completionRate = resolvedCount > 0 ? round1((totalServed / resolvedCount) * 100) : 0;
+  const abandonmentRate = resolvedCount > 0 ? round1((totalAbandoned / resolvedCount) * 100) : 0;
 
   const avgWaitSeconds = waitCount > 0 ? Math.round(waitSecSum / waitCount) : 0;
+  const medianWaitSeconds = computeMedian(waitDurations);
   const avgServiceSeconds = serviceCount > 0 ? Math.round(serviceSecSum / serviceCount) : 0;
-  const avgTurnaroundSeconds = turnaroundCount > 0 ? Math.round(turnaroundSecSum / turnaroundCount) : 0;
+  const avgTurnaroundSeconds =
+    turnaroundCount > 0 ? Math.round(turnaroundSecSum / turnaroundCount) : 0;
+
+  let peakHourIdx = -1;
+  let peakHourCount = 0;
+  for (let h = 0; h < 24; h += 1) {
+    const c = peakMap[h] ?? 0;
+    if (c > peakHourCount) {
+      peakHourCount = c;
+      peakHourIdx = h;
+    }
+  }
+  const peakHourLabel =
+    peakHourIdx >= 0 ? `${String(peakHourIdx).padStart(2, "0")}:00` : null;
+
+  const activeDaysCount = dailyMap.size;
+  const avgDailyJoined = activeDaysCount > 0 ? round1(totalJoined / activeDaysCount) : 0;
 
   return {
     range,
     totalJoined,
     totalServed,
     totalAbandoned,
+    totalSkipped,
+    activeNow,
+    leftCount,
+    noShowCount,
+    cancelledCount,
+    completionRate,
     abandonmentRate,
     avgWaitMinutes: round1(avgWaitSeconds / 60),
     avgWaitSeconds,
+    medianWaitSeconds,
     avgServiceMinutes: round1(avgServiceSeconds / 60),
     avgServiceSeconds,
+    measuredServiceCount: serviceCount,
     avgTurnaroundSeconds,
+    peakHourLabel,
+    peakHourCount,
+    avgDailyJoined,
     peakHours: peakMap.map((count, hour) => ({
       hour,
       label: `${String(hour).padStart(2, "0")}:00`,
@@ -231,6 +295,7 @@ export async function getTenantAnalytics(
         joined: 0,
         served: 0,
         abandoned: 0,
+        skipped: 0,
         waiting: 0,
         waitSecSum: 0,
         waitCount: 0,
@@ -239,16 +304,21 @@ export async function getTenantAnalytics(
       };
       const qAvgWaitSec = qs.waitCount > 0 ? Math.round(qs.waitSecSum / qs.waitCount) : 0;
       const qAvgSvcSec = qs.serviceCount > 0 ? Math.round(qs.serviceSecSum / qs.serviceCount) : 0;
+      const qResolved = qs.served + qs.abandoned;
       return {
         queueId: q._id.toString(),
         queueName: q.name,
+        category: q.category,
+        configuredAvgMinutes: q.avgServiceTimeMinutes,
         joined: qs.joined,
         served: qs.served,
         abandoned: qs.abandoned,
+        skipped: qs.skipped,
         waiting: qs.waiting,
         avgWaitMinutes: round1(qAvgWaitSec / 60),
         avgWaitSeconds: qAvgWaitSec,
         avgServiceSeconds: qAvgSvcSec,
+        completionRate: qResolved > 0 ? round1((qs.served / qResolved) * 100) : 0,
       };
     }),
     staffPerformance: [...staffMap.entries()]
@@ -308,10 +378,11 @@ export async function exportTenantTicketsCsv(
       ? Math.round(Math.max(0, (effectiveCalled.getTime() - t.joinedAt.getTime()) / 1000))
       : "";
     const svcStart = t.servingStartedAt ?? t.calledAt;
-    const svcSec =
+    const rawSvcSec =
       svcStart && t.completedAt && t.status === "served"
-        ? Math.round(Math.max(0, (t.completedAt.getTime() - svcStart.getTime()) / 1000))
-        : "";
+        ? (t.completedAt.getTime() - svcStart.getTime()) / 1000
+        : -1;
+    const svcSec = rawSvcSec >= 1 ? Math.round(rawSvcSec) : "";
     return [
       escapeCsvCell(t.ticketNumber),
       escapeCsvCell(queueNameById.get(t.queueId.toString()) ?? ""),

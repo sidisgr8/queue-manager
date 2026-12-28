@@ -16,6 +16,7 @@ import {
   Clock,
   Crosshair,
   ExternalLink,
+  ImagePlus,
   LayoutGrid,
   Loader2,
   MapPin,
@@ -30,9 +31,11 @@ import {
   Trash2,
   UserX,
   Users,
+  X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import {
+  compressImageToDataUrl,
   extractCoordsFromMapsUrl,
   formatWaitSince,
   getGoogleMapsUrl,
@@ -72,6 +75,7 @@ interface QueueFormState {
   address: string;
   lat: string;
   lng: string;
+  image: string | null;
 }
 
 const EMPTY_FORM: QueueFormState = {
@@ -83,6 +87,7 @@ const EMPTY_FORM: QueueFormState = {
   address: "",
   lat: "",
   lng: "",
+  image: null,
 };
 
 export function ManagerConsolePage({
@@ -143,8 +148,20 @@ export function ManagerConsolePage({
       address: q.location.address ?? "",
       lat: q.location.lat !== null ? String(q.location.lat) : "",
       lng: q.location.lng !== null ? String(q.location.lng) : "",
+      image: q.image ?? null,
     });
     setDialogOpen(true);
+  };
+
+  const handleImagePick = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setForm((f) => ({ ...f, image: dataUrl }));
+      onNotify("Photo attached");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Could not process image");
+    }
   };
 
   const saveMutation = useMutation({
@@ -163,6 +180,7 @@ export function ManagerConsolePage({
             avgServiceTimeMinutes: Number(form.avgServiceTimeMinutes) || 5,
             maxCapacity: form.maxCapacity ? Number(form.maxCapacity) : null,
             location: locationPayload,
+            image: form.image,
           }),
         });
       }
@@ -175,6 +193,7 @@ export function ManagerConsolePage({
           maxCapacity: form.maxCapacity ? Number(form.maxCapacity) : null,
           ticketPrefix: form.ticketPrefix.trim().toUpperCase() || "Q",
           location: locationPayload,
+          ...(form.image ? { image: form.image } : {}),
         }),
       });
     },
@@ -541,59 +560,70 @@ export function ManagerConsolePage({
           return (
             <Card key={q.id} className="overflow-hidden">
               <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[15px] font-semibold text-ink">{q.name}</h2>
-                    <StatusBadge status={q.status} />
-                    <Badge tone="neutral" className="font-mono text-[10px] px-1.5 py-0">
-                      Prefix: {q.ticketPrefix}
-                    </Badge>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
-                    <span>{q.category}</span>
-                    <span>·</span>
-                    <span>
-                      <strong className="text-ink">{q.waitingCount}</strong> active
-                      {q.maxCapacity !== null && ` / ${q.maxCapacity}`}
-                    </span>
-                    <span>·</span>
-                    <span>{q.totalServed} served</span>
-                    <span>·</span>
-                    <span>~{q.avgServiceTimeMinutes} min avg</span>
-                    {mapsUrl && (
-                      <>
-                        <span>·</span>
-                        <a
-                          href={mapsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex max-w-[220px] items-center gap-1 font-medium text-accent hover:underline"
-                        >
-                          <MapPin className="h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {q.location.address?.trim() ||
-                              `${q.location.lat!.toFixed(3)}, ${q.location.lng!.toFixed(3)}`}
-                          </span>
-                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                        </a>
-                      </>
+                <div className="flex min-w-0 items-start gap-3">
+                  {q.image && (
+                    <img
+                      src={q.image}
+                      alt={q.name}
+                      className="h-12 w-16 shrink-0 rounded-md border border-line object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[15px] font-semibold text-ink">{q.name}</h2>
+                      <StatusBadge status={q.status} />
+                      <Badge tone="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                        Prefix: {q.ticketPrefix}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
+                      <span>{q.category}</span>
+                      <span>·</span>
+                      <span>
+                        <strong className="text-ink">{q.waitingCount}</strong> active
+                        {q.maxCapacity !== null && ` / ${q.maxCapacity}`}
+                      </span>
+                      <span>·</span>
+                      <span>{q.totalServed} served</span>
+                      <span>·</span>
+                      <span>~{q.estimatedWaitMinutes}m next wait</span>
+                      <span>·</span>
+                      <span>~{q.avgServiceTimeMinutes}m avg</span>
+                      {mapsUrl && (
+                        <>
+                          <span>·</span>
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex max-w-[220px] items-center gap-1 font-medium text-sky hover:underline"
+                          >
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {q.location.address?.trim() ||
+                                `${q.location.lat!.toFixed(3)}, ${q.location.lng!.toFixed(3)}`}
+                            </span>
+                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                          </a>
+                        </>
+                      )}
+                    </div>
+                    {capPct !== null && (
+                      <div className="mt-1.5 flex items-center gap-2 max-w-xs">
+                        <div className="h-1.5 flex-1 rounded-full bg-subtle overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              capPct >= 85 ? "bg-amber-500" : "bg-accent"
+                            }`}
+                            style={{ width: `${capPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] font-medium text-ink-subtle tabular-nums">
+                          {capPct}% full
+                        </span>
+                      </div>
                     )}
                   </div>
-                  {capPct !== null && (
-                    <div className="mt-1.5 flex items-center gap-2 max-w-xs">
-                      <div className="h-1.5 flex-1 rounded-full bg-subtle overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            capPct >= 85 ? "bg-amber-500" : "bg-accent"
-                          }`}
-                          style={{ width: `${capPct}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-medium text-ink-subtle tabular-nums">
-                        {capPct}% full
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -870,7 +900,7 @@ export function ManagerConsolePage({
                 id="q-name"
                 required
                 autoFocus
-                placeholder="e.g. Service Desk A"
+                placeholder="e.g. Reception Desk, Express Checkout, Window B"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
@@ -1000,6 +1030,60 @@ export function ManagerConsolePage({
                 </button>
               </div>
             )}
+          </div>
+
+          <div className="space-y-2 border-t border-line pt-3">
+            <Field
+              label="Queue photo (optional)"
+              htmlFor="q-image"
+              hint="Shown to customers on Discover so they recognize your counter, entrance, or storefront. Automatically compressed."
+            >
+              {form.image ? (
+                <div className="relative overflow-hidden rounded-md border border-line bg-lowest">
+                  <img
+                    src={form.image}
+                    alt="Queue preview"
+                    className="h-36 w-full object-cover"
+                  />
+                  <div className="absolute right-2 top-2 flex items-center gap-1.5">
+                    <label
+                      htmlFor="q-image"
+                      className="rounded-md border border-line bg-surface/95 px-2.5 py-1 text-xs font-medium text-ink hover:border-accent cursor-pointer"
+                    >
+                      Replace
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, image: null }))}
+                      aria-label="Remove photo"
+                      className="rounded-md border border-danger-border bg-danger-soft px-2 py-1 text-xs font-medium text-danger hover:opacity-90 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label
+                  htmlFor="q-image"
+                  className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line bg-lowest px-4 py-5 text-center transition-colors hover:border-accent hover:bg-subtle/60"
+                >
+                  <ImagePlus className="h-5 w-5 text-accent" />
+                  <span className="text-xs font-medium text-ink">Click to upload a photo</span>
+                  <span className="font-mono text-[10px] text-ink-muted">PNG, JPG, or WebP · Max 10 MB</span>
+                </label>
+              )}
+              <input
+                id="q-image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  void handleImagePick(file);
+                  e.target.value = "";
+                }}
+              />
+            </Field>
           </div>
         </form>
       </Dialog>
