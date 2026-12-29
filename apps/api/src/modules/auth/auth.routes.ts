@@ -18,6 +18,7 @@ export function createAuthRouter(
   authService: AuthService,
   env: AppEnv,
   authenticate: RequestHandler,
+  requireVerifiedEmail?: RequestHandler,
 ): Router {
   const router = Router();
   const controller = createAuthController(authService, env);
@@ -32,6 +33,7 @@ export function createAuthRouter(
   router.post(
     "/upgrade-to-business",
     authenticate,
+    ...(requireVerifiedEmail ? [requireVerifiedEmail] : []),
     validateBody(UpgradeToBusinessRequestSchema),
     controller.upgradeToBusiness,
   );

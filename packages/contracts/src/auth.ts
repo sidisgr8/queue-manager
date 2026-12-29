@@ -12,12 +12,18 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
 export const OAuthProviderSchema = z.enum(["google", "microsoft"]);
 export type OAuthProvider = z.infer<typeof OAuthProviderSchema>;
 
+export const StrongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(128, "Password must be at most 128 characters")
+  .regex(/[A-Z]/, "Password must include at least one uppercase letter")
+  .regex(/[a-z]/, "Password must include at least one lowercase letter")
+  .regex(/[0-9]/, "Password must include at least one number")
+  .regex(/[^A-Za-z0-9]/, "Password must include at least one special character");
+
 export const RegisterRequestSchema = z.object({
   email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password must be at most 128 characters"),
+  password: StrongPasswordSchema,
   name: z.string().trim().min(1).max(100),
   accountType: z.enum(["customer", "business"]).default("customer"),
   businessName: z.string().trim().min(1).max(120).optional(),
@@ -37,10 +43,7 @@ export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 
 export const ResetPasswordRequestSchema = z.object({
   token: z.string().min(16).max(512),
-  newPassword: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password must be at most 128 characters"),
+  newPassword: StrongPasswordSchema,
 });
 export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 

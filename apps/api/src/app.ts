@@ -6,7 +6,7 @@ import { pinoHttp } from "pino-http";
 import type { AppEnv } from "./config/env.js";
 import type { Logger } from "./config/logger.js";
 import { createEmailProvider } from "./shared/email/emailProvider.js";
-import { createAuthenticate } from "./shared/middleware/authenticate.js";
+import { createAuthenticate, createRequireVerifiedEmail } from "./shared/middleware/authenticate.js";
 import { createErrorHandler } from "./shared/middleware/errorHandler.js";
 import { createApiRateLimiter } from "./shared/middleware/rateLimit.js";
 import { createHealthRouter } from "./modules/health/health.routes.js";
@@ -71,6 +71,10 @@ export function createApp(
     },
   );
   const authenticate = createAuthenticate(env.JWT_ACCESS_SECRET);
+  const enforceVerifiedEmail =
+    env.REQUIRE_EMAIL_VERIFICATION ??
+    (env.EMAIL_PROVIDER === "smtp" || env.EMAIL_PROVIDER === "resend");
+  const requireVerifiedEmail = createRequireVerifiedEmail(enforceVerifiedEmail);
   const authService = new AuthService(env, emailProvider);
   const notificationService = new NotificationService(emailProvider, logger, redis?.queueClient ?? null);
   const queueService = new QueueService(notificationService);
@@ -79,9 +83,9 @@ export function createApp(
   const api = express.Router();
   api.use(createApiRateLimiter(env.NODE_ENV === "test" ? 1000 : 300));
   api.use(createHealthRouter(() => redis !== null));
-  api.use("/auth", createAuthRouter(authService, env, authenticate));
+  api.use("/auth", createAuthRouter(authService, env, authenticate, requireVerifiedEmail));
   api.use("/tenants", createTenantRouter(authenticate));
-  api.use("/queues", createQueueRouter(queueService, authenticate));
+  api.use("/queues", createQueueRouter(queueService, authenticate, requireVerifiedEmail));
   api.use("/notifications", createNotificationRouter(notificationService, authenticate));
   api.use("/analytics", createAnalyticsRouter(authenticate));
   api.use("/ai", createAiRouter(aiService, authenticate));

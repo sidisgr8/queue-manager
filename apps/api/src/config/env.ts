@@ -51,6 +51,10 @@ const EnvSchema = z.object({
     .transform((v) => v === "true"),
   SMTP_USER: z.string().optional().or(z.literal("")),
   SMTP_PASS: z.string().optional().or(z.literal("")),
+  REQUIRE_EMAIL_VERIFICATION: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "true")),
 
   AI_SERVICE_URL: z.string().url().optional().or(z.literal("")),
 });

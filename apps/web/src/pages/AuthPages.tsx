@@ -1,9 +1,47 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { AuthResponse, OAuthProvider, OAuthStartResponse, PublicUser } from "@queuesys/contracts";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
 import { apiRequest, setAccessToken } from "../api/client";
 import { Button, ErrorBanner, Input, QueueSysLogo, Select } from "../components/ui";
+
+const PASSWORD_RULES = [
+  { label: "At least 8 characters", test: (pw: string) => pw.length >= 8 },
+  { label: "One uppercase letter (A–Z)", test: (pw: string) => /[A-Z]/.test(pw) },
+  { label: "One lowercase letter (a–z)", test: (pw: string) => /[a-z]/.test(pw) },
+  { label: "One number (0–9)", test: (pw: string) => /[0-9]/.test(pw) },
+  { label: "One special character (!@#$…)", test: (pw: string) => /[^A-Za-z0-9]/.test(pw) },
+];
+
+function isPasswordStrong(pw: string): boolean {
+  return PASSWORD_RULES.every((rule) => rule.test(pw));
+}
+
+function PasswordChecklist({ password }: { password: string }) {
+  if (!password) return null;
+  return (
+    <ul className="mt-2 space-y-1 rounded-md border border-line bg-lowest px-3 py-2">
+      {PASSWORD_RULES.map((rule) => {
+        const ok = rule.test(password);
+        return (
+          <li
+            key={rule.label}
+            className={`flex items-center gap-1.5 text-[11px] ${
+              ok ? "text-mint-ink" : "text-ink-muted"
+            }`}
+          >
+            {ok ? (
+              <CheckCircle2 className="h-3 w-3 shrink-0 text-mint" />
+            ) : (
+              <Circle className="h-3 w-3 shrink-0 text-ink-muted/60" />
+            )}
+            <span>{rule.label}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 function AuthFrame({
   title,
@@ -217,10 +255,20 @@ export function RegisterPage({ onAuthenticated }: { onAuthenticated: (user: Publ
           <Input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-ink-muted" htmlFor="password">Password (min 8 characters)</label>
-          <Input id="password" type="password" minLength={8} required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <label className="text-xs font-medium text-ink-muted" htmlFor="password">Password</label>
+          <Input
+            id="password"
+            type="password"
+            minLength={8}
+            required
+            autoComplete="new-password"
+            placeholder="8+ chars, A–Z, a–z, 0–9, symbol"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <PasswordChecklist password={password} />
         </div>
-        <Button type="submit" className="w-full" disabled={busy}>
+        <Button type="submit" className="w-full" disabled={busy || !isPasswordStrong(password)}>
           {busy ? "Creating…" : "Create account"} <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       </form>
@@ -327,9 +375,18 @@ export function ResetPasswordPage() {
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-ink-muted" htmlFor="newPassword">New password</label>
-            <Input id="newPassword" type="password" minLength={8} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            <Input
+              id="newPassword"
+              type="password"
+              minLength={8}
+              required
+              placeholder="8+ chars, A–Z, a–z, 0–9, symbol"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+            <PasswordChecklist password={newPassword} />
           </div>
-          <Button type="submit" className="w-full" disabled={busy}>
+          <Button type="submit" className="w-full" disabled={busy || !isPasswordStrong(newPassword)}>
             {busy ? "Updating…" : "Update password"}
           </Button>
         </form>
@@ -340,10 +397,33 @@ export function ResetPasswordPage() {
 
 export function VerifyEmailPage() {
   const [params] = useSearchParams();
-  const [token, setToken] = useState(params.get("token") ?? "");
+  const initialToken = params.get("token") ?? "";
+  const [token, setToken] = useState(initialToken);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!initialToken) return;
+    let active = true;
+    setBusy(true);
+    apiRequest("/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token: initialToken }),
+    })
+      .then(() => {
+        if (active) setDone(true);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Verification failed");
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialToken]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

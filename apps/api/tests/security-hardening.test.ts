@@ -204,4 +204,65 @@ describe("Security Hardening & Anti-Spoofing", () => {
     expect(missing.status).toBe(200);
     expect(missing.body.message).toBe(existing.body.message);
   });
+
+  it("enforces strong password requirements on register and reset-password", async () => {
+    for (const weak of ["12345678", "lowercase1!", "UPPERCASE1!", "NoNumber!!", "NoSpecial123"]) {
+      const res = await request(ctx.deps.app).post("/api/v1/auth/register").send({
+        email: `weak-${Math.random()}@example.com`,
+        password: weak,
+        name: "Weak User",
+        accountType: "customer",
+      });
+      expect(res.status).toBe(400);
+    }
+
+    const weakReset = await request(ctx.deps.app).post("/api/v1/auth/reset-password").send({
+      token: "a".repeat(32),
+      newPassword: "weakpassword",
+    });
+    expect(weakReset.status).toBe(400);
+  });
+
+  it("blocks unverified accounts when email verification enforcement is enabled", async () => {
+    const express = (await import("express")).default;
+    const { createAuthenticate, createRequireVerifiedEmail } = await import(
+      "../src/shared/middleware/authenticate.js"
+    );
+    const { createErrorHandler } = await import("../src/shared/middleware/errorHandler.js");
+    const { createLogger } = await import("../src/config/logger.js");
+
+    const mini = express();
+    mini.post(
+      "/protected",
+      createAuthenticate("test-access-secret-key-at-least-32-chars-long!"),
+      createRequireVerifiedEmail(true),
+      (_req, res) => res.json({ ok: true }),
+    );
+    mini.use(createErrorHandler(createLogger("silent", "test"), true));
+
+    const unverified = await request(ctx.deps.app).post("/api/v1/auth/register").send({
+      email: "fake@notverified.test",
+      password: "StrongPassword123!",
+      name: "Fake User",
+      accountType: "customer",
+    });
+    expect(unverified.status).toBe(201);
+    const token = unverified.body.accessToken;
+
+    const blocked = await request(mini)
+      .post("/protected")
+      .set("Authorization", `Bearer ${token}`);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe("EMAIL_NOT_VERIFIED");
+
+    // Verify in DB -> passes immediately without even waiting for a new JWT
+    await UserModel.updateOne(
+      { email: "fake@notverified.test" },
+      { $set: { emailVerified: true } },
+    );
+    const allowed = await request(mini)
+      .post("/protected")
+      .set("Authorization", `Bearer ${token}`);
+    expect(allowed.status).toBe(200);
+  });
 });

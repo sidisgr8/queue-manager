@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import type { UserRole } from "@queuesys/contracts";
 import { verifyAccessToken } from "../security/tokens.js";
 import { AppError } from "../errors.js";
+import { UserModel } from "../../modules/auth/user.model.js";
 
 export interface AuthContext {
   userId: string;
@@ -74,4 +75,37 @@ export function requireTenant(req: Parameters<RequestHandler>[0], _res: Paramete
     return;
   }
   next();
+}
+
+export function createRequireVerifiedEmail(enforce: boolean): RequestHandler {
+  return async (req, _res, next) => {
+    if (!enforce) {
+      next();
+      return;
+    }
+    if (!req.auth) {
+      next(AppError.unauthorized());
+      return;
+    }
+    if (req.auth.role === "platform_admin") {
+      next();
+      return;
+    }
+    try {
+      const user = await UserModel.findById(req.auth.userId).select("emailVerified").lean();
+      if (!user || !user.emailVerified) {
+        next(
+          new AppError(
+            403,
+            "EMAIL_NOT_VERIFIED",
+            "Please verify your email address before creating queues, upgrading to a business, or joining a line. Check your inbox or click Resend email in the top banner.",
+          ),
+        );
+        return;
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
 }

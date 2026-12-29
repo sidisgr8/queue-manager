@@ -18,9 +18,14 @@ function getParam(val: string | string[] | undefined, name: string): string {
   return val;
 }
 
-export function createQueueRouter(queueService: QueueService, authenticate: RequestHandler): Router {
+export function createQueueRouter(
+  queueService: QueueService,
+  authenticate: RequestHandler,
+  requireVerifiedEmail?: RequestHandler,
+): Router {
   const router = Router();
   router.use(authenticate);
+  const verifiedGuard = requireVerifiedEmail ? [requireVerifiedEmail] : [];
 
   const actorOf = (req: Parameters<RequestHandler>[0]) => ({
     userId: req.auth!.userId,
@@ -59,7 +64,7 @@ export function createQueueRouter(queueService: QueueService, authenticate: Requ
     }
   });
 
-  router.post("/", validateBody(CreateQueueRequestSchema), async (req, res, next) => {
+  router.post("/", ...verifiedGuard, validateBody(CreateQueueRequestSchema), async (req, res, next) => {
     try {
       const queue = await queueService.createQueue(actorOf(req), req.body);
       res.status(201).json({ queue });
@@ -98,7 +103,7 @@ export function createQueueRouter(queueService: QueueService, authenticate: Requ
     }
   });
 
-  router.post("/:id/tickets", validateBody(JoinQueueRequestSchema), async (req, res, next) => {
+  router.post("/:id/tickets", ...verifiedGuard, validateBody(JoinQueueRequestSchema), async (req, res, next) => {
     try {
       const id = getParam(req.params.id, "queue ID");
       const result = await queueService.joinQueue(actorOf(req), id, req.body);
