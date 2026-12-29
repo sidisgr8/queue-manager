@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdminOverview } from "@queuesys/contracts";
-import { Building2, CheckCircle2, LayoutGrid, Shield, Ticket, Users } from "lucide-react";
+import { BadgeCheck, Building2, CheckCircle2, LayoutGrid, Shield, Ticket, Users } from "lucide-react";
 import { apiRequest } from "../api/client";
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardHeader,
@@ -21,16 +22,30 @@ import {
 } from "../components/ui";
 
 export function AdminPage() {
+  const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-overview"],
     queryFn: () => apiRequest<{ overview: AdminOverview }>("/admin/overview"),
   });
 
+  const verifyMutation = useMutation({
+    mutationFn: ({ tenantId, verified }: { tenantId: string; verified: boolean }) =>
+      apiRequest(`/admin/tenants/${tenantId}/verify`, {
+        method: "PATCH",
+        body: JSON.stringify({ verified }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      void qc.invalidateQueries({ queryKey: ["queues"] });
+    },
+  });
+
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Platform Control"
         title="Platform Administration"
-        description="System-wide tenant, queue, ticket volume, and security audit visibility."
+        description="Verify legitimate businesses to prevent lookalike impersonation, and monitor system-wide audit logs."
       />
 
       {isLoading && (
@@ -94,8 +109,10 @@ export function AdminPage() {
 
           <Card>
             <CardHeader>
-              <h2 className="text-sm font-semibold text-ink">Tenants</h2>
-              <p className="text-xs text-ink-subtle">Registered business workspaces</p>
+              <h2 className="text-sm font-semibold text-ink">Tenants &amp; Verification</h2>
+              <p className="text-xs text-ink-subtle">
+                Verified businesses display a trust badge on Discover alongside their unique @slug
+              </p>
             </CardHeader>
             {data.overview.tenants.length === 0 ? (
               <CardContent>
@@ -110,23 +127,48 @@ export function AdminPage() {
                 <TableHead>
                   <tr>
                     <TableHeaderCell>Business</TableHeaderCell>
-                    <TableHeaderCell>Slug</TableHeaderCell>
+                    <TableHeaderCell>Handle</TableHeaderCell>
+                    <TableHeaderCell>Status</TableHeaderCell>
                     <TableHeaderCell>Queues</TableHeaderCell>
-                    <TableHeaderCell className="text-right">Created</TableHeaderCell>
+                    <TableHeaderCell>Created</TableHeaderCell>
+                    <TableHeaderCell className="text-right">Trust</TableHeaderCell>
                   </tr>
                 </TableHead>
                 <TableBody>
                   {data.overview.tenants.map((t) => (
                     <TableRow key={t.id}>
                       <TableCell className="font-medium text-ink">{t.name}</TableCell>
-                      <TableCell className="font-mono text-xs text-ink-muted">{t.slug}</TableCell>
+                      <TableCell className="font-mono text-xs text-ink-muted">@{t.slug}</TableCell>
+                      <TableCell>
+                        {t.verified ? (
+                          <Badge tone="mint" className="text-[10px]">
+                            <BadgeCheck className="h-3 w-3" /> Verified
+                          </Badge>
+                        ) : (
+                          <Badge tone="neutral" className="text-[10px]">
+                            Unverified
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell className="tabular-nums">
                         <Badge tone="neutral" className="tabular-nums">
                           {t.queueCount}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right text-xs text-ink-subtle tabular-nums">
+                      <TableCell className="text-xs text-ink-muted tabular-nums">
                         {new Date(t.createdAt).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant={t.verified ? "secondary" : "primary"}
+                          disabled={verifyMutation.isPending}
+                          onClick={() =>
+                            verifyMutation.mutate({ tenantId: t.id, verified: !t.verified })
+                          }
+                        >
+                          {t.verified ? "Revoke" : "Verify"}
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -137,14 +179,14 @@ export function AdminPage() {
 
           <Card>
             <CardHeader className="flex items-center gap-2">
-              <Shield className="h-4 w-4 text-ink-subtle" />
+              <Shield className="h-4 w-4 text-ink-muted" />
               <div>
                 <h2 className="text-sm font-semibold text-ink">Recent Audit Logs</h2>
-                <p className="text-xs text-ink-subtle">Latest cross-tenant platform events</p>
+                <p className="text-xs text-ink-muted">Latest cross-tenant platform events</p>
               </div>
             </CardHeader>
             {data.overview.recentAuditLogs.length === 0 ? (
-              <CardContent className="py-8 text-center text-xs text-ink-subtle">
+              <CardContent className="py-8 text-center text-xs text-ink-muted">
                 No audit logs recorded yet.
               </CardContent>
             ) : (
@@ -152,7 +194,7 @@ export function AdminPage() {
                 {data.overview.recentAuditLogs.map((log) => (
                   <div
                     key={log.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm hover:bg-canvas"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm hover:bg-elevated/40"
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-medium text-ink">{log.action}</span>
@@ -160,7 +202,7 @@ export function AdminPage() {
                         {log.resourceType}
                       </Badge>
                     </div>
-                    <span className="text-xs text-ink-subtle tabular-nums">
+                    <span className="font-mono text-xs text-ink-muted tabular-nums">
                       {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>

@@ -5,6 +5,7 @@ import {
   RegisterRequestSchema,
   ResendVerificationRequestSchema,
   ResetPasswordRequestSchema,
+  UpgradeToBusinessRequestSchema,
   VerifyEmailRequestSchema,
 } from "@queuesys/contracts";
 import type { AppEnv } from "../../config/env.js";
@@ -28,7 +29,12 @@ export function createAuthRouter(
   router.post("/logout", controller.logout);
   router.post("/logout-all", authenticate, controller.logoutAll);
   router.get("/me", authenticate, controller.me);
-  router.post("/upgrade-to-business", authenticate, controller.upgradeToBusiness);
+  router.post(
+    "/upgrade-to-business",
+    authenticate,
+    validateBody(UpgradeToBusinessRequestSchema),
+    controller.upgradeToBusiness,
+  );
 
   router.post(
     "/verify-email",

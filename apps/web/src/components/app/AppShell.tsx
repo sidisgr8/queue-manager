@@ -22,11 +22,22 @@ import {
   Shield,
   ShieldAlert,
   Ticket,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { apiRequest, setAccessToken } from "../../api/client";
 import { useQueueSocket } from "../../hooks/useQueueSocket";
 import { formatRelativeTime, getInitials } from "../../utils/format";
+import {
+  getDesktopNotificationPermission,
+  isSoundEnabled,
+  playSoftPing,
+  playTurnChime,
+  requestDesktopNotificationPermission,
+  setSoundEnabled,
+  showDesktopNotification,
+} from "../../utils/sound";
 import {
   Badge,
   Button,
@@ -87,6 +98,28 @@ export function AppShell({
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpQuery, setJumpQuery] = useState("");
   const [resendingEmail, setResendingEmail] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const [notifPermission, setNotifPermission] = useState(() => getDesktopNotificationPermission());
+
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      if (next) playSoftPing();
+      return next;
+    });
+  };
+
+  const enableBrowserAlerts = async () => {
+    const result = await requestDesktopNotificationPermission();
+    setNotifPermission(result);
+    if (result === "granted") {
+      showDesktopNotification("QueueSys alerts enabled", "We'll notify you when it's your turn.");
+      onNotify("Browser notifications enabled");
+    } else if (result === "denied") {
+      onNotify("Browser notifications blocked in site settings");
+    }
+  };
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -139,6 +172,12 @@ export function AppShell({
       void qc.invalidateQueries({ queryKey: ["my-tickets"] });
     },
     onNotification: (n) => {
+      if (n.type === "ticket_called") {
+        playTurnChime();
+      } else {
+        playSoftPing();
+      }
+      showDesktopNotification(n.title, n.message);
       onNotify(`${n.title}: ${n.message}`);
       void qc.invalidateQueries({ queryKey: ["notifications"] });
     },
@@ -483,6 +522,41 @@ export function AppShell({
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline cursor-pointer"
                   >
                     <CheckCheck className="h-3 w-3" /> Mark all read
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-lowest/70 px-3.5 py-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleSound}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-mono text-[10px] font-semibold cursor-pointer ${
+                      soundOn
+                        ? "border-mint-border bg-mint-soft text-mint-ink"
+                        : "border-line bg-subtle text-ink-muted"
+                    }`}
+                  >
+                    {soundOn ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+                    {soundOn ? "Ring ON" : "Muted"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTurnChime(true);
+                      onNotify("Test ring played!");
+                    }}
+                    className="rounded border border-line bg-subtle px-2 py-1 font-mono text-[10px] font-semibold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Test ring
+                  </button>
+                </div>
+                {notifPermission === "default" && (
+                  <button
+                    type="button"
+                    onClick={() => void enableBrowserAlerts()}
+                    className="font-mono text-[10px] font-semibold text-sky hover:underline cursor-pointer"
+                  >
+                    Enable alerts
                   </button>
                 )}
               </div>

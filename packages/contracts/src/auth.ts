@@ -54,6 +54,11 @@ export const ResendVerificationRequestSchema = z.object({
 });
 export type ResendVerificationRequest = z.infer<typeof ResendVerificationRequestSchema>;
 
+export const UpgradeToBusinessRequestSchema = z.object({
+  businessName: z.string().trim().min(1, "Business name is required").max(120),
+});
+export type UpgradeToBusinessRequest = z.infer<typeof UpgradeToBusinessRequestSchema>;
+
 export const PublicUserSchema = z.object({
   id: z.string(),
   email: z.string().email(),

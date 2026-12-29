@@ -135,11 +135,16 @@ export class AuthService {
 
     const verifyToken = await this.createOneTimeToken(user, "email_verification", 24 * 60);
     const verifyUrl = `${this.env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(verifyToken)}`;
-    await this.emailProvider.send({
-      to: user.email,
-      subject: "Verify your QueueSys email",
-      text: `Welcome to QueueSys, ${user.name}! Verify your email here: ${verifyUrl}`,
-    });
+    try {
+      await this.emailProvider.send({
+        to: user.email,
+        subject: "Verify your QueueSys email",
+        text: `Welcome to QueueSys, ${user.name}! Verify your email here: ${verifyUrl}`,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys</h2><p style="margin:0 0 16px;">Welcome, ${user.name}! Confirm your email address to secure your account.</p><a href="${verifyUrl}" style="display:inline-block;background:#f59e0b;color:#1c1000;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:6px;">Verify email</a><p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">This link expires in 24 hours.</p></div>`,
+      });
+    } catch {
+      // Do not fail registration if the email provider is temporarily unreachable
+    }
 
     await recordAuditLog({
       tenantId: user.activeTenantId,
@@ -295,11 +300,16 @@ export class AuthService {
 
     const raw = await this.createOneTimeToken(user, "password_reset", 30);
     const resetUrl = `${this.env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(raw)}`;
-    await this.emailProvider.send({
-      to: user.email,
-      subject: "Reset your QueueSys password",
-      text: `Reset your password within 30 minutes using this link: ${resetUrl}`,
-    });
+    try {
+      await this.emailProvider.send({
+        to: user.email,
+        subject: "Reset your QueueSys password",
+        text: `Reset your password within 30 minutes using this link: ${resetUrl}`,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Password Reset</h2><p style="margin:0 0 16px;">Use the single-use button below within 30 minutes to choose a new password. Existing sessions will be signed out.</p><a href="${resetUrl}" style="display:inline-block;background:#f59e0b;color:#1c1000;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:6px;">Reset password</a><p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">If you didn't request this, you can safely ignore this email.</p></div>`,
+      });
+    } catch {
+      // Never leak email provider failures or account existence on forgot-password
+    }
 
     await recordAuditLog({
       tenantId: user.activeTenantId,

@@ -17,12 +17,19 @@ export function createErrorHandler(logger: Logger, isProduction: boolean): Error
       return;
     }
 
-    if (err instanceof ZodError) {
+    if (
+      err instanceof ZodError ||
+      (typeof err === "object" &&
+        err !== null &&
+        (err as { name?: string }).name === "ZodError" &&
+        Array.isArray((err as { issues?: unknown[] }).issues))
+    ) {
+      const issues = (err as ZodError).issues;
       res.status(400).json({
         error: {
           code: "VALIDATION_ERROR",
-          message: "Request validation failed",
-          details: err.issues.map((i) => ({
+          message: issues[0]?.message ?? "Request validation failed",
+          details: issues.map((i) => ({
             path: i.path.join("."),
             message: i.message,
           })),

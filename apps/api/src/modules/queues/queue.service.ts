@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 import type {
   CreateQueueRequest,
@@ -75,6 +76,7 @@ function buildTicketViews(tickets: TicketDoc[]): TicketView[] {
       queueId: t.queueId.toString(),
       tenantId: t.tenantId.toString(),
       ticketNumber: t.ticketNumber,
+      verificationCode: t.verificationCode || undefined,
       sequence: t.sequence,
       customerUserId: t.customerUserId.toString(),
       customerName: t.customerName,
@@ -98,6 +100,7 @@ function buildSingleTicketView(ticket: TicketDoc, position: number | null, estim
     queueId: ticket.queueId.toString(),
     tenantId: ticket.tenantId.toString(),
     ticketNumber: ticket.ticketNumber,
+    verificationCode: ticket.verificationCode || undefined,
     sequence: ticket.sequence,
     customerUserId: ticket.customerUserId.toString(),
     customerName: ticket.customerName,
@@ -114,12 +117,18 @@ function buildSingleTicketView(ticket: TicketDoc, position: number | null, estim
   };
 }
 
-function toQueueView(queue: QueueDoc, activeTickets: TicketDoc[]): QueueView {
+function toQueueView(
+  queue: QueueDoc,
+  activeTickets: TicketDoc[],
+  tenantMeta?: { slug?: string; verified?: boolean },
+): QueueView {
   const ticketViews = buildTicketViews(activeTickets);
   return {
     id: queue._id.toString(),
     tenantId: queue.tenantId.toString(),
     tenantName: queue.tenantName,
+    tenantSlug: tenantMeta?.slug,
+    tenantVerified: tenantMeta?.verified ?? false,
     locationId: queue.locationId ? queue.locationId.toString() : null,
     name: queue.name,
     category: queue.category,
@@ -144,6 +153,17 @@ function toQueueView(queue: QueueDoc, activeTickets: TicketDoc[]): QueueView {
 
 function formatTicketNumber(prefix: string, seq: number): string {
   return `${prefix}-${String(seq).padStart(3, "0")}`;
+}
+
+const PIN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateVerificationCode(): string {
+  const bytes = crypto.randomBytes(4);
+  let out = "";
+  for (let i = 0; i < 4; i += 1) {
+    out += PIN_ALPHABET[bytes[i]! % PIN_ALPHABET.length];
+  }
+  return out;
 }
 
 export class QueueService {
@@ -177,11 +197,17 @@ export class QueueService {
     if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
     const queue = await QueueModel.findById(queueId);
     if (!queue) throw AppError.notFound("Queue not found");
-    const activeTickets = await TicketModel.find({
-      queueId: queue._id,
-      status: { $in: ACTIVE_TICKET_STATUSES },
-    }).sort({ sortOrder: 1, sequence: 1 });
-    const view = toQueueView(queue, activeTickets);
+    const [activeTickets, tenant] = await Promise.all([
+      TicketModel.find({
+        queueId: queue._id,
+        status: { $in: ACTIVE_TICKET_STATUSES },
+      }).sort({ sortOrder: 1, sequence: 1 }),
+      TenantModel.findById(queue.tenantId).select("slug verified").lean(),
+    ]);
+    const view = toQueueView(queue, activeTickets, {
+      slug: tenant?.slug,
+      verified: Boolean(tenant?.verified),
+    });
     return this.redactViewForViewer(view, viewer);
   }
 
@@ -220,10 +246,17 @@ export class QueueService {
     if (queues.length === 0) return [];
 
     const queueIds = queues.map((q) => q._id);
-    const activeTickets = await TicketModel.find({
-      queueId: { $in: queueIds },
-      status: { $in: ACTIVE_TICKET_STATUSES },
-    }).sort({ sortOrder: 1, sequence: 1 });
+    const tenantIds = [...new Set(queues.map((q) => q.tenantId.toString()))];
+    const [activeTickets, tenants] = await Promise.all([
+      TicketModel.find({
+        queueId: { $in: queueIds },
+        status: { $in: ACTIVE_TICKET_STATUSES },
+      }).sort({ sortOrder: 1, sequence: 1 }),
+      TenantModel.find({ _id: { $in: tenantIds } }).select("_id slug verified").lean(),
+    ]);
+    const tenantMetaById = new Map(
+      tenants.map((t) => [t._id.toString(), { slug: t.slug, verified: Boolean(t.verified) }]),
+    );
 
     const ticketsByQueue = new Map<string, TicketDoc[]>();
     for (const t of activeTickets) {
@@ -234,7 +267,14 @@ export class QueueService {
     }
 
     return queues.map((q) =>
-      this.redactViewForViewer(toQueueView(q, ticketsByQueue.get(q._id.toString()) ?? []), viewer),
+      this.redactViewForViewer(
+        toQueueView(
+          q,
+          ticketsByQueue.get(q._id.toString()) ?? [],
+          tenantMetaById.get(q.tenantId.toString()),
+        ),
+        viewer,
+      ),
     );
   }
 
@@ -318,7 +358,7 @@ export class QueueService {
       resourceId: queue._id.toString(),
     });
 
-    const view = toQueueView(queue, []);
+    const view = toQueueView(queue, [], { slug: tenant.slug, verified: Boolean(tenant.verified) });
     this.realtime?.emitQueueUpdated(view);
     this.realtime?.emitCatalogChanged?.(view.id, view.tenantId, "created");
     return view;
@@ -461,6 +501,7 @@ export class QueueService {
 
     const sequence = updatedQueue.ticketSequence;
     const ticketNumber = formatTicketNumber(updatedQueue.ticketPrefix, sequence);
+    const verificationCode = generateVerificationCode();
 
     let ticket: TicketDoc;
     try {
@@ -468,6 +509,7 @@ export class QueueService {
         tenantId: updatedQueue.tenantId,
         queueId: updatedQueue._id,
         ticketNumber,
+        verificationCode,
         sequence,
         sortOrder: sequence * 1000,
         customerUserId: new mongoose.Types.ObjectId(actor.userId),
@@ -547,7 +589,7 @@ export class QueueService {
       ticketId: nextTicket._id.toString(),
       type: "ticket_called",
       title: `It's your turn in ${queue.name}`,
-      message: `Ticket ${nextTicket.ticketNumber} has been called. Please proceed to the counter.`,
+      message: `Ticket ${nextTicket.ticketNumber}${nextTicket.verificationCode ? ` (PIN: ${nextTicket.verificationCode})` : ""} has been called. Please proceed to the counter.`,
       sendEmail: true,
     });
 

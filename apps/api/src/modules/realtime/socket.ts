@@ -107,9 +107,13 @@ export function attachSocketServer(
   return {
     io,
     emitQueueUpdated(queue) {
-      io.to(`queue:${queue.id}`)
-        .to(`tenant:${queue.tenantId}`)
-        .emit("queue:updated", { queue });
+      // Full ticket details (names, notes, PINs) are broadcast ONLY to authorized tenant members.
+      io.to(`tenant:${queue.tenantId}`).emit("queue:updated", { queue });
+      // External customers subscribed to a queue room receive live counts/wait times with ZERO PII.
+      const redacted: QueueView = { ...queue, activeTickets: [] };
+      io.to(`queue:${queue.id}`).except(`tenant:${queue.tenantId}`).emit("queue:updated", {
+        queue: redacted,
+      });
     },
     emitQueueDeleted(queueId, tenantId) {
       io.to(`queue:${queueId}`)

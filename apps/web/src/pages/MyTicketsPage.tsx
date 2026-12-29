@@ -150,6 +150,16 @@ export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void })
                               <div className="text-xs text-ink-subtle">{t.tenantName}</div>
                             )}
                           </div>
+                          {t.verificationCode && (
+                            <div className="rounded-md border border-accent-border/70 bg-accent-soft px-3 py-1.5 text-center">
+                              <div className="font-mono text-[9px] font-semibold uppercase tracking-wider text-accent-text">
+                                Desk PIN
+                              </div>
+                              <div className="font-mono text-sm font-bold tracking-widest text-accent">
+                                {t.verificationCode}
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         <div className="mt-5 grid grid-cols-3 gap-2 rounded-md border border-line bg-canvas p-3 text-center">

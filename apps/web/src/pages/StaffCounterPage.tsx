@@ -269,8 +269,15 @@ export function StaffCounterPage({
                         <div className="font-mono text-5xl font-bold tracking-tight text-ink tabular-nums sm:text-6xl">
                           {currentTicket.ticketNumber}
                         </div>
-                        <div className="mt-1.5 text-lg font-medium text-ink">
-                          {currentTicket.customerName}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <span className="text-lg font-medium text-ink">
+                            {currentTicket.customerName}
+                          </span>
+                          {currentTicket.verificationCode && (
+                            <Badge tone="accent" className="tracking-widest">
+                              PIN: {currentTicket.verificationCode}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                       <div className="flex flex-col gap-1 text-left sm:text-right text-xs text-ink-muted tabular-nums">

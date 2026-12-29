@@ -40,9 +40,17 @@ const EnvSchema = z.object({
   MICROSOFT_TENANT_ID: z.string().default("common"),
   MICROSOFT_REDIRECT_URI: z.string().url().optional(),
 
-  EMAIL_PROVIDER: z.enum(["console", "resend", "disabled"]).default("console"),
-  EMAIL_FROM: z.string().email().default("no-reply@queuesys.local"),
+  EMAIL_PROVIDER: z.enum(["console", "resend", "smtp", "disabled"]).default("console"),
+  EMAIL_FROM: z.string().min(3).default("QueueSys <no-reply@queuesys.local>"),
   RESEND_API_KEY: z.string().optional().or(z.literal("")),
+  SMTP_HOST: z.string().default("smtp.gmail.com"),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_SECURE: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  SMTP_USER: z.string().optional().or(z.literal("")),
+  SMTP_PASS: z.string().optional().or(z.literal("")),
 
   AI_SERVICE_URL: z.string().url().optional().or(z.literal("")),
 });

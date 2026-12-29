@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser, QueueCategory, QueueView, TicketView } from "@queuesys/contracts";
-import { ExternalLink, MapPin, Search, Ticket } from "lucide-react";
+import { BadgeCheck, ExternalLink, MapPin, Search, Ticket } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { getGoogleMapsUrl, haversineKm } from "../utils/format";
 import {
@@ -342,7 +342,24 @@ export function CustomerDiscoverPage({
                         <h2 className="font-display text-[22px] font-semibold leading-snug text-ink">
                           {q.name}
                         </h2>
-                        <p className="truncate text-sm text-ink-muted">{q.tenantName}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-ink-muted">
+                          <span className="inline-flex items-center gap-1 font-medium text-ink">
+                            {q.tenantName}
+                            {q.tenantVerified && (
+                              <span
+                                title="Verified business"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-mint-border bg-mint-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-mint-ink"
+                              >
+                                <BadgeCheck className="h-2.5 w-2.5" /> Verified
+                              </span>
+                            )}
+                          </span>
+                          {q.tenantSlug && (
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              @{q.tenantSlug}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block sm:shrink-0 sm:text-right tabular-nums">
@@ -535,6 +552,17 @@ export function CustomerDiscoverPage({
                 </div>
               </div>
 
+              {primaryActive.ticket.verificationCode && (
+                <div className="flex items-center justify-between rounded-md border border-accent-border/60 bg-accent-soft/60 px-3.5 py-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent-text">
+                    Desk PIN
+                  </span>
+                  <span className="font-mono text-sm font-bold tracking-widest text-accent">
+                    {primaryActive.ticket.verificationCode}
+                  </span>
+                </div>
+              )}
+
               <div className="flex flex-col gap-2">
                 <Button
                   size="md"
@@ -650,6 +678,16 @@ export function CustomerDiscoverPage({
               <span className="font-mono uppercase tracking-wider text-ink-muted">Status</span>
               <StatusBadge status={passQueue.ticket.status} />
             </div>
+            {passQueue.ticket.verificationCode && (
+              <div className="flex items-center justify-between rounded-md border border-accent-border/70 bg-accent-soft px-3 py-2 text-xs">
+                <span className="font-mono uppercase tracking-wider text-accent-text">
+                  Check-in PIN
+                </span>
+                <span className="font-mono text-sm font-bold tracking-widest text-accent">
+                  {passQueue.ticket.verificationCode}
+                </span>
+              </div>
+            )}
             {passQueue.ticket.note && (
               <div className="rounded-md border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
                 <strong className="text-ink">Note:</strong> {passQueue.ticket.note}

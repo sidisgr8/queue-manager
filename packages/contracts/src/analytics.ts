@@ -87,6 +87,7 @@ export interface AdminOverview {
     id: string;
     name: string;
     slug: string;
+    verified: boolean;
     queueCount: number;
     createdAt: string;
   }>;

@@ -62,6 +62,13 @@ export function createApp(
     env.EMAIL_FROM,
     logger,
     env.RESEND_API_KEY || undefined,
+    {
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_SECURE,
+      user: env.SMTP_USER || undefined,
+      pass: env.SMTP_PASS || undefined,
+    },
   );
   const authenticate = createAuthenticate(env.JWT_ACCESS_SECRET);
   const authService = new AuthService(env, emailProvider);

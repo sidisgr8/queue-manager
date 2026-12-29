@@ -89,13 +89,21 @@ export class NotificationService {
     this.emitter?.(payload.userId, view);
 
     if (payload.sendEmail) {
-      const user = await UserModel.findById(payload.userId).select("email").lean();
-      if (user?.email) {
-        await this.emailProvider.send({
-          to: user.email,
-          subject: payload.title,
-          text: payload.message,
-        });
+      try {
+        const user = await UserModel.findById(payload.userId).select("email").lean();
+        if (user?.email) {
+          await this.emailProvider.send({
+            to: user.email,
+            subject: payload.title,
+            text: payload.message,
+            html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Alert</h2><p style="margin:0 0 6px;font-size:16px;font-weight:600;color:#f1f5f9;">${payload.title}</p><p style="margin:0;font-size:14px;color:#94a3b8;">${payload.message}</p></div>`,
+          });
+        }
+      } catch (err) {
+        this.logger.warn(
+          { err, userId: payload.userId, type: payload.type },
+          "Email notification failed; in-app notification still delivered",
+        );
       }
     }
   }

@@ -7,6 +7,7 @@ export interface TicketDoc extends Document {
   tenantId: mongoose.Types.ObjectId;
   queueId: mongoose.Types.ObjectId;
   ticketNumber: string;
+  verificationCode: string;
   sequence: number;
   sortOrder: number;
   customerUserId: mongoose.Types.ObjectId;
@@ -28,6 +29,7 @@ const ticketSchema = new Schema<TicketDoc>(
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true, index: true },
     queueId: { type: Schema.Types.ObjectId, ref: "Queue", required: true, index: true },
     ticketNumber: { type: String, required: true },
+    verificationCode: { type: String, default: "" },
     sequence: { type: Number, required: true },
     sortOrder: { type: Number, required: true, index: true },
     customerUserId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },

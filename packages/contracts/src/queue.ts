@@ -32,6 +32,24 @@ export const QueueLocationSchema = z.object({
 });
 export type QueueLocation = z.infer<typeof QueueLocationSchema>;
 
+const SAFE_RASTER_DATA_URL = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export const SafeQueueImageSchema = z
+  .string()
+  .max(4_000_000)
+  .refine(
+    (val) => {
+      if (SAFE_RASTER_DATA_URL.test(val)) return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    "Image must be a PNG, JPG, or WebP upload or an https:// URL",
+  );
+
 export const CreateQueueRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
   category: QueueCategorySchema.default("Other"),
@@ -39,7 +57,7 @@ export const CreateQueueRequestSchema = z.object({
   maxCapacity: z.number().int().min(1).max(5000).nullable().optional(),
   locationId: z.string().optional(),
   location: QueueLocationSchema.optional(),
-  image: z.string().max(4_000_000).optional(),
+  image: SafeQueueImageSchema.optional(),
   ticketPrefix: z
     .string()
     .trim()
@@ -55,7 +73,7 @@ export const UpdateQueueRequestSchema = z.object({
   avgServiceTimeMinutes: z.number().int().min(1).max(240).optional(),
   maxCapacity: z.number().int().min(1).max(5000).nullable().optional(),
   location: QueueLocationSchema.optional(),
-  image: z.string().max(4_000_000).nullable().optional(),
+  image: SafeQueueImageSchema.nullable().optional(),
 });
 export type UpdateQueueRequest = z.infer<typeof UpdateQueueRequestSchema>;
 
@@ -85,6 +103,7 @@ export const TicketViewSchema = z.object({
   queueId: z.string(),
   tenantId: z.string(),
   ticketNumber: z.string(),
+  verificationCode: z.string().optional(),
   sequence: z.number(),
   customerUserId: z.string(),
   customerName: z.string(),
@@ -105,6 +124,8 @@ export const QueueViewSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
   tenantName: z.string(),
+  tenantSlug: z.string().optional(),
+  tenantVerified: z.boolean().optional(),
   locationId: z.string().nullable(),
   name: z.string(),
   category: QueueCategorySchema,

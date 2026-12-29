@@ -749,7 +749,14 @@ export function ManagerConsolePage({
                           {t.ticketNumber}
                         </TableCell>
                         <TableCell>
-                          <div className="font-medium text-ink">{t.customerName}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-ink">{t.customerName}</span>
+                            {t.verificationCode && (
+                              <span className="rounded border border-accent-border/60 bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-accent-text">
+                                PIN {t.verificationCode}
+                              </span>
+                            )}
+                          </div>
                           {t.note && (
                             <div className="mt-0.5 text-xs text-ink-subtle line-clamp-1">
                               {t.note}
