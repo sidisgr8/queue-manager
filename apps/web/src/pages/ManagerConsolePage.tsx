@@ -10,6 +10,7 @@ import type {
 } from "@queuesys/contracts";
 import {
   Activity,
+  BellRing,
   Check,
   ChevronDown,
   ChevronUp,
@@ -245,12 +246,18 @@ export function ManagerConsolePage({
     }: {
       queueId: string;
       ticketId: string;
-      action: "serve" | "skip" | "no-show";
+      action: "call" | "serve" | "skip" | "no-show";
     }) =>
       apiRequest(`/queues/${queueId}/tickets/${ticketId}/${action}`, { method: "POST" }),
     onSuccess: (_, vars) => {
       const label =
-        vars.action === "serve" ? "served" : vars.action === "skip" ? "skipped" : "no-show";
+        vars.action === "call"
+          ? "called — customer notified!"
+          : vars.action === "serve"
+            ? "served"
+            : vars.action === "skip"
+              ? "skipped"
+              : "no-show";
       onNotify(`Ticket marked ${label}`);
       refreshAll();
     },
@@ -809,6 +816,24 @@ export function ManagerConsolePage({
                                 <ChevronDown className="h-3.5 w-3.5" />
                               </Button>
                             </Tooltip>
+                            {t.status === "waiting" && (
+                              <Tooltip content="Call this ticket (rings & emails customer)">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={ticketActionMutation.isPending}
+                                  onClick={() =>
+                                    ticketActionMutation.mutate({
+                                      queueId: q.id,
+                                      ticketId: t.id,
+                                      action: "call",
+                                    })
+                                  }
+                                >
+                                  <BellRing className="h-3.5 w-3.5 text-accent" /> Call
+                                </Button>
+                              </Tooltip>
+                            )}
                             <Button
                               size="sm"
                               onClick={() =>

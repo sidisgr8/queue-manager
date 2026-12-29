@@ -24,6 +24,7 @@ const notificationSchema = new Schema<NotificationDoc>(
       type: String,
       enum: [
         "ticket_joined",
+        "ticket_up_next",
         "ticket_called",
         "ticket_served",
         "ticket_skipped",

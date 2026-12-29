@@ -175,6 +175,72 @@ export class QueueService {
     this.realtime = emitter;
   }
 
+  private async notifyBusinessOwner(params: {
+    tenantId: mongoose.Types.ObjectId;
+    queueId: mongoose.Types.ObjectId;
+    ticketId?: mongoose.Types.ObjectId | null;
+    excludeUserId?: string;
+    type: "ticket_joined" | "ticket_cancelled" | "system";
+    title: string;
+    message: string;
+    sendEmail?: boolean;
+  }): Promise<void> {
+    const tenant = await TenantModel.findById(params.tenantId).select("ownerUserId").lean();
+    if (!tenant?.ownerUserId) return;
+    const ownerId = tenant.ownerUserId.toString();
+    // Avoid sending a duplicate alert to the same user who just got a customer alert
+    if (params.excludeUserId && ownerId === params.excludeUserId) return;
+    await this.notifications.enqueue({
+      userId: ownerId,
+      tenantId: params.tenantId.toString(),
+      queueId: params.queueId.toString(),
+      ticketId: params.ticketId ? params.ticketId.toString() : null,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      sendEmail: params.sendEmail ?? true,
+    });
+  }
+
+  private async notifyNextWaitingCustomer(
+    queue: QueueDoc,
+    previousFirstWaitingId: string | null,
+    previousActiveCall: boolean,
+    excludeTicketId?: string,
+  ): Promise<void> {
+    // Only notify when no ticket is currently called/serving and either:
+    // (a) an active call/serving ticket just cleared, or
+    // (b) a NEW ticket moved into #1 waiting.
+    const activeCall = Boolean(
+      await TicketModel.exists({
+        queueId: queue._id,
+        status: { $in: ["called", "serving"] },
+      }),
+    );
+    if (activeCall) return;
+
+    const firstWaiting = await TicketModel.findOne({
+      queueId: queue._id,
+      status: "waiting",
+    }).sort({ sortOrder: 1, sequence: 1 });
+
+    if (!firstWaiting) return;
+    const id = firstWaiting._id.toString();
+    if (id === excludeTicketId) return;
+    if (!previousActiveCall && id === previousFirstWaitingId) return;
+
+    await this.notifications.enqueue({
+      userId: firstWaiting.customerUserId.toString(),
+      tenantId: queue.tenantId.toString(),
+      queueId: queue._id.toString(),
+      ticketId: id,
+      type: "ticket_up_next",
+      title: `You're next in ${queue.name}!`,
+      message: `Ticket ${firstWaiting.ticketNumber}${firstWaiting.verificationCode ? ` (PIN: ${firstWaiting.verificationCode})` : ""} is now #1 in line at ${queue.tenantName}. Get ready — you'll be called shortly.`,
+      sendEmail: true,
+    });
+  }
+
   private async logEvent(params: {
     tenantId: mongoose.Types.ObjectId;
     queueId: mongoose.Types.ObjectId;
@@ -418,6 +484,29 @@ export class QueueService {
     const view = await this.getQueueView(queueId);
     this.realtime?.emitQueueUpdated(view);
     this.realtime?.emitCatalogChanged?.(view.id, view.tenantId, "updated");
+
+    // Inform active waiting customers when a queue is paused, closed, or reopened
+    if (previous !== status && view.activeTickets.length > 0) {
+      const msg =
+        status === "paused"
+          ? `${queue.name} (${queue.tenantName}) has been paused temporarily. Your ticket spot is saved.`
+          : status === "closed"
+            ? `${queue.name} (${queue.tenantName}) has been closed.`
+            : `${queue.name} (${queue.tenantName}) is now open and moving again.`;
+      for (const active of view.activeTickets) {
+        await this.notifications.enqueue({
+          userId: active.customerUserId,
+          tenantId: view.tenantId,
+          queueId: view.id,
+          ticketId: active.id,
+          type: "queue_status_changed",
+          title: `${queue.name} is now ${status}`,
+          message: msg,
+          sendEmail: status === "closed" || status === "paused",
+        });
+      }
+    }
+
     return view;
   }
 
@@ -536,6 +625,16 @@ export class QueueService {
       metadata: { ticketNumber },
     });
 
+    const queueView = await this.getQueueView(queueId);
+    const ticketView =
+      queueView.activeTickets.find((t) => t.id === ticket._id.toString()) ??
+      buildSingleTicketView(ticket, null, 0);
+
+    const posHint =
+      ticketView.position === 1
+        ? "You're #1 in line — you'll be called shortly!"
+        : `Current position: #${ticketView.position ?? "—"} (est. wait ~${ticketView.estimatedWaitMinutes} min).`;
+
     await this.notifications.enqueue({
       userId: actor.userId,
       tenantId: updatedQueue.tenantId.toString(),
@@ -543,14 +642,22 @@ export class QueueService {
       ticketId: ticket._id.toString(),
       type: "ticket_joined",
       title: `Joined ${updatedQueue.name}`,
-      message: `Your ticket is ${ticketNumber} (PIN: ${verificationCode}) at ${updatedQueue.tenantName}. We'll notify you when it's your turn.`,
+      message: `Ticket ${ticketNumber} (PIN: ${verificationCode}) at ${updatedQueue.tenantName}. ${posHint}`,
       sendEmail: true,
     });
 
-    const queueView = await this.getQueueView(queueId);
-    const ticketView =
-      queueView.activeTickets.find((t) => t.id === ticket._id.toString()) ??
-      buildSingleTicketView(ticket, null, 0);
+    // Notify business owner (in-app + email) when a customer joins their queue
+    const noteSuffix = ticket.note ? ` Note: "${ticket.note}".` : "";
+    await this.notifyBusinessOwner({
+      tenantId: updatedQueue.tenantId,
+      queueId: updatedQueue._id,
+      ticketId: ticket._id,
+      excludeUserId: actor.userId,
+      type: "ticket_joined",
+      title: `New ticket in ${updatedQueue.name}`,
+      message: `${user.name} joined as ${ticketNumber} (PIN: ${verificationCode}).${noteSuffix} ${queueView.waitingCount} now active.`,
+      sendEmail: true,
+    });
 
     this.realtime?.emitQueueUpdated(queueView);
     this.realtime?.emitTicketUpdated(ticketView);
@@ -632,6 +739,22 @@ export class QueueService {
 
     assertValidTicketTransition(ticket.status, targetStatus);
 
+    const [prevFirstWaiting, prevActiveCall] = await Promise.all([
+      TicketModel.findOne({
+        queueId: queue._id,
+        status: "waiting",
+      })
+        .sort({ sortOrder: 1, sequence: 1 })
+        .select("_id")
+        .lean(),
+      TicketModel.exists({
+        queueId: queue._id,
+        status: { $in: ["called", "serving"] },
+      }),
+    ]);
+    const prevFirstWaitingId = prevFirstWaiting ? prevFirstWaiting._id.toString() : null;
+    const hadActiveCall = Boolean(prevActiveCall);
+
     const now = new Date();
     ticket.status = targetStatus;
     if (targetStatus === "called") ticket.calledAt = now;
@@ -662,7 +785,7 @@ export class QueueService {
       metadata: { ticketNumber: ticket.ticketNumber },
     });
 
-    if (["called", "served", "skipped", "cancelled", "left"].includes(targetStatus)) {
+    if (["called", "served", "skipped", "cancelled", "left", "no_show"].includes(targetStatus)) {
       const notifType =
         targetStatus === "called"
           ? "ticket_called"
@@ -671,16 +794,23 @@ export class QueueService {
             : targetStatus === "skipped"
               ? "ticket_skipped"
               : "ticket_cancelled";
+      const pinNote = ticket.verificationCode ? ` (PIN: ${ticket.verificationCode})` : "";
       const notifTitle =
         targetStatus === "left"
           ? `Left ${queue.name}`
           : targetStatus === "called"
             ? `It's your turn in ${queue.name}`
-            : `Ticket ${ticket.ticketNumber} ${targetStatus}`;
+            : targetStatus === "no_show"
+              ? `Missed turn in ${queue.name}`
+              : `Ticket ${ticket.ticketNumber} ${targetStatus}`;
       const notifMessage =
         targetStatus === "left"
           ? `Ticket ${ticket.ticketNumber} has been removed from ${queue.name} (${queue.tenantName}). Your spot has been released.`
-          : `Your ticket ${ticket.ticketNumber}${ticket.verificationCode ? ` (PIN: ${ticket.verificationCode})` : ""} in ${queue.name} is now marked as ${targetStatus}.`;
+          : targetStatus === "called"
+            ? `Ticket ${ticket.ticketNumber}${pinNote} has been called at ${queue.tenantName}. Please proceed to the counter now.`
+            : targetStatus === "no_show"
+              ? `Ticket ${ticket.ticketNumber}${pinNote} was marked as no-show at ${queue.name} (${queue.tenantName}).`
+              : `Your ticket ${ticket.ticketNumber}${pinNote} in ${queue.name} is now marked as ${targetStatus}.`;
 
       await this.notifications.enqueue({
         userId: ticket.customerUserId.toString(),
@@ -690,7 +820,7 @@ export class QueueService {
         type: notifType,
         title: notifTitle,
         message: notifMessage,
-        sendEmail: targetStatus === "called" || targetStatus === "left" || targetStatus === "cancelled",
+        sendEmail: ["called", "left", "cancelled", "skipped", "no_show"].includes(targetStatus),
       });
     }
 
@@ -698,6 +828,25 @@ export class QueueService {
     const ticketView =
       queueView.activeTickets.find((t) => t.id === ticket._id.toString()) ??
       buildSingleTicketView(ticket, null, 0);
+
+    // Notify business owner when a customer leaves or cancels their ticket
+    if (targetStatus === "left" || (targetStatus === "cancelled" && isOwnerCustomer)) {
+      await this.notifyBusinessOwner({
+        tenantId: queue.tenantId,
+        queueId: queue._id,
+        ticketId: ticket._id,
+        excludeUserId: ticket.customerUserId.toString(),
+        type: "ticket_cancelled",
+        title: `Customer left ${queue.name}`,
+        message: `${ticket.customerName} left (${ticket.ticketNumber}). ${queueView.waitingCount} now active.`,
+        sendEmail: true,
+      });
+    }
+
+    // Automatically alert whoever just moved up to #1 waiting
+    if (["served", "skipped", "no_show", "left", "cancelled"].includes(targetStatus)) {
+      await this.notifyNextWaitingCustomer(queue, prevFirstWaitingId, hadActiveCall, ticket._id.toString());
+    }
 
     this.realtime?.emitQueueUpdated(queueView);
     this.realtime?.emitTicketUpdated(ticketView);

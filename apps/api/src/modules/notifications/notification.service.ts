@@ -19,6 +19,15 @@ export interface NotificationJobPayload {
 
 export type NotificationEmitter = (userId: string, notification: NotificationView) => void;
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export class NotificationService {
   private bullQueue: Queue<NotificationJobPayload> | null = null;
   private worker: Worker<NotificationJobPayload> | null = null;
@@ -99,7 +108,7 @@ export class NotificationService {
             to: user.email,
             subject: payload.title,
             text: payload.message,
-            html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Alert</h2><p style="margin:0 0 6px;font-size:16px;font-weight:600;color:#f1f5f9;">${payload.title}</p><p style="margin:0;font-size:14px;color:#94a3b8;">${payload.message}</p></div>`,
+            html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Alert</h2><p style="margin:0 0 6px;font-size:16px;font-weight:600;color:#f1f5f9;">${escapeHtml(payload.title)}</p><p style="margin:0;font-size:14px;color:#94a3b8;">${escapeHtml(payload.message)}</p></div>`,
           });
         }
       } catch (err) {

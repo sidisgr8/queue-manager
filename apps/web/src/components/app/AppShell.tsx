@@ -172,7 +172,7 @@ export function AppShell({
       void qc.invalidateQueries({ queryKey: ["my-tickets"] });
     },
     onNotification: (n) => {
-      if (n.type === "ticket_called") {
+      if (n.type === "ticket_called" || n.type === "ticket_up_next") {
         playTurnChime();
       } else {
         playSoftPing();
