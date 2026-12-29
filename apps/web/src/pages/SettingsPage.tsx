@@ -87,6 +87,8 @@ export function SettingsPage({
   const isOwnerOrManager = user.role === "owner" || user.role === "manager";
   const [tab, setTab] = useState<SettingsTab>(isOwnerOrManager ? "business" : "account");
   const [resending, setResending] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Profile state
   const [displayName, setDisplayName] = useState(user.name);
@@ -223,6 +225,25 @@ export function SettingsPage({
       onNotify(err instanceof Error ? err.message : "Could not send verification email");
     } finally {
       setResending(false);
+    }
+  };
+
+  const sendTestEmail = async () => {
+    setTestingEmail(true);
+    setTestEmailResult(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; mode: string; message: string }>(
+        "/notifications/test-email",
+        { method: "POST" },
+      );
+      setTestEmailResult({ ok: res.mode === "smtp" || res.mode === "resend", text: res.message });
+      onNotify(res.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Test email failed";
+      setTestEmailResult({ ok: false, text: msg });
+      onNotify(msg);
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -669,27 +690,51 @@ export function SettingsPage({
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-3 rounded-md border border-line bg-lowest p-3.5">
-                <div>
-                  <div className="text-xs font-semibold text-ink">Email notifications</div>
-                  <p className="text-[11px] text-ink-muted">
-                    Receive emails when you join, leave, or get called in a queue
-                  </p>
+              <div className="space-y-2.5 rounded-md border border-line bg-lowest p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-ink">Email notifications</div>
+                    <p className="text-[11px] text-ink-muted">
+                      Receive emails when you join, leave, or get called in a queue
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={emailNotifs}
+                    disabled={updateProfileMutation.isPending}
+                    onClick={toggleEmailNotifs}
+                    className={`shrink-0 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold uppercase transition-colors cursor-pointer ${
+                      emailNotifs
+                        ? "border-mint-border bg-mint-soft text-mint-ink"
+                        : "border-line bg-subtle text-ink-muted"
+                    }`}
+                  >
+                    {emailNotifs ? "ON" : "OFF"}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={emailNotifs}
-                  disabled={updateProfileMutation.isPending}
-                  onClick={toggleEmailNotifs}
-                  className={`shrink-0 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold uppercase transition-colors cursor-pointer ${
-                    emailNotifs
-                      ? "border-mint-border bg-mint-soft text-mint-ink"
-                      : "border-line bg-subtle text-ink-muted"
-                  }`}
-                >
-                  {emailNotifs ? "ON" : "OFF"}
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
+                  <span className="text-[11px] text-ink-muted">
+                    Verify inbox delivery to {user.email}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={testingEmail}
+                    onClick={() => void sendTestEmail()}
+                  >
+                    <Mail className="h-3 w-3" /> Send test email
+                  </Button>
+                </div>
+                {testEmailResult && (
+                  <p
+                    className={`text-[11px] ${
+                      testEmailResult.ok ? "text-mint" : "text-accent-text"
+                    }`}
+                  >
+                    {testEmailResult.text}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-lowest p-3.5">

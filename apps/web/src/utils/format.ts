@@ -34,6 +34,14 @@ export function formatWaitSince(iso: string): string {
   return `${hrs}h ${mins % 60}m`;
 }
 
+export function formatMinutesCompact(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "<1m";
+  if (minutes < 60) return `${Math.round(minutes)}m`;
+  const hrs = Math.floor(minutes / 60);
+  const rem = Math.round(minutes % 60);
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "U";

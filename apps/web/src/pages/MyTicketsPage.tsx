@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueueStatus, TicketView } from "@queuesys/contracts";
+import type { QueueStatus, TicketView, WaitState } from "@queuesys/contracts";
 import { Clock, Compass, LogOut, Ticket } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { formatWaitSince } from "../utils/format";
+import { formatMinutesCompact, formatWaitSince } from "../utils/format";
 import {
   Badge,
   Button,
@@ -29,6 +29,8 @@ type MyTicketItem = TicketView & {
   queueName: string;
   tenantName: string;
   queueStatus: QueueStatus;
+  waitState?: WaitState;
+  oldestWaitMinutes?: number;
 };
 
 export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void }) {
@@ -175,8 +177,16 @@ export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void })
                             <div className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
                               Est. wait
                             </div>
-                            <div className="mt-0.5 text-base font-semibold text-ink tabular-nums">
-                              ~{t.estimatedWaitMinutes}m
+                            <div
+                              className={`mt-0.5 text-base font-semibold tabular-nums ${
+                                t.waitState === "stalled" || t.waitState === "delayed"
+                                  ? "text-accent"
+                                  : "text-ink"
+                              }`}
+                            >
+                              {t.waitState === "stalled" || t.waitState === "delayed"
+                                ? "Delayed"
+                                : `~${t.estimatedWaitMinutes}m`}
                             </div>
                           </div>
                           <div>
@@ -188,6 +198,12 @@ export function MyTicketsPage({ onNotify }: { onNotify: (msg: string) => void })
                             </div>
                           </div>
                         </div>
+
+                        {(t.waitState === "stalled" || t.waitState === "delayed") && (
+                          <p className="mt-2.5 text-[11px] text-accent-text">
+                            Front of line has waited {formatMinutesCompact(t.oldestWaitMinutes ?? 0)} — actual wait may be longer than the estimate.
+                          </p>
+                        )}
 
                         {t.note && (
                           <div className="mt-3 text-xs text-ink-muted">

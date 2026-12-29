@@ -9,6 +9,7 @@ import type {
   TicketStatus,
   TicketView,
   UpdateQueueRequest,
+  WaitState,
 } from "@queuesys/contracts";
 import { AppError } from "../../shared/errors.js";
 import { TenantModel } from "../tenants/tenant.model.js";
@@ -34,32 +35,127 @@ export interface ActorInfo {
   tenantId: string | null;
 }
 
-function computeNextJoinWaitMinutes(activeTickets: TicketDoc[]): number {
-  if (activeTickets.length === 0) return 0;
+function median(nums: number[]): number {
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+interface QueueWaitMeta {
+  estimatedWaitMinutes: number;
+  oldestWaitMinutes: number;
+  waitState: WaitState;
+  effectiveServiceMinutes: number;
+  paceSource: "configured" | "measured";
+}
+
+function ticketExpectedMinutes(
+  t: TicketDoc,
+  queueConfiguredAvg: number,
+  effectivePace: number,
+  hasMeasuredPace: boolean,
+): number {
+  // Respect per-ticket manual overrides; otherwise apply measured pace when available
+  if (hasMeasuredPace && t.expectedMinutes === queueConfiguredAvg) {
+    return effectivePace;
+  }
+  return Math.max(1, t.expectedMinutes || effectivePace);
+}
+
+function computeQueueWaitMeta(
+  queue: QueueDoc,
+  activeTickets: TicketDoc[],
+  measuredPace?: number,
+): QueueWaitMeta {
+  const hasMeasuredPace = measuredPace !== undefined;
+  const effectiveServiceMinutes = Math.max(
+    1,
+    hasMeasuredPace ? measuredPace : queue.avgServiceTimeMinutes || 5,
+  );
+  const paceSource: "configured" | "measured" = hasMeasuredPace ? "measured" : "configured";
+
+  if (activeTickets.length === 0) {
+    return {
+      estimatedWaitMinutes: 0,
+      oldestWaitMinutes: 0,
+      waitState: "normal",
+      effectiveServiceMinutes,
+      paceSource,
+    };
+  }
+
   const nowMs = Date.now();
+  const oldestJoinedMs = Math.min(...activeTickets.map((t) => t.joinedAt.getTime()));
+  const oldestWaitMinutes = Math.max(0, Math.round((nowMs - oldestJoinedMs) / 60_000));
+
+  const front = activeTickets[0]!;
+  const frontRefMs = (
+    front.status === "called" || front.status === "serving"
+      ? (front.servingStartedAt ?? front.calledAt ?? front.joinedAt)
+      : front.joinedAt
+  ).getTime();
+  const frontElapsedMin = Math.max(0, (nowMs - frontRefMs) / 60_000);
+  const frontExpected = ticketExpectedMinutes(
+    front,
+    queue.avgServiceTimeMinutes,
+    effectiveServiceMinutes,
+    hasMeasuredPace,
+  );
+
+  // Also detect queues where everyone has waited far longer than expected even without advancing
+  const stallBasis = Math.max(frontElapsedMin, oldestWaitMinutes);
+  const waitState: WaitState =
+    stallBasis >= Math.max(15, frontExpected * 2.5)
+      ? "stalled"
+      : stallBasis >= Math.max(10, frontExpected * 1.5)
+        ? "delayed"
+        : "normal";
+
   let totalMinutes = 0;
   for (const t of activeTickets) {
-    const expected = Math.max(1, t.expectedMinutes || 1);
+    const expected = ticketExpectedMinutes(
+      t,
+      queue.avgServiceTimeMinutes,
+      effectiveServiceMinutes,
+      hasMeasuredPace,
+    );
     if (t.status === "called" || t.status === "serving") {
       const startedAt = t.servingStartedAt ?? t.calledAt;
       if (startedAt) {
         const elapsedMin = Math.max(0, (nowMs - startedAt.getTime()) / 60_000);
-        // Remaining time for an in-progress ticket (at least 1 min while still active)
         totalMinutes += Math.max(1, expected - elapsedMin);
         continue;
       }
     }
     totalMinutes += expected;
   }
-  return Math.max(0, Math.round(totalMinutes));
+
+  // If the line hasn't moved past its expected wait, never claim a falsely tiny wait lower than the current overrun
+  const estimatedWaitMinutes = Math.max(0, Math.round(totalMinutes));
+
+  return {
+    estimatedWaitMinutes,
+    oldestWaitMinutes,
+    waitState,
+    effectiveServiceMinutes,
+    paceSource,
+  };
 }
 
-function buildTicketViews(tickets: TicketDoc[]): TicketView[] {
+function buildTicketViews(
+  tickets: TicketDoc[],
+  queueConfiguredAvg?: number,
+  effectivePace?: number,
+): TicketView[] {
   const nowMs = Date.now();
+  const hasMeasuredPace = effectivePace !== undefined && queueConfiguredAvg !== undefined;
   let cumulativeWait = 0;
   return tickets.map((t, index) => {
     const estimatedWaitMinutes = index === 0 ? 0 : Math.round(cumulativeWait);
-    const expected = Math.max(1, t.expectedMinutes || 1);
+    const expected =
+      hasMeasuredPace
+        ? ticketExpectedMinutes(t, queueConfiguredAvg, effectivePace, true)
+        : Math.max(1, t.expectedMinutes || 1);
     if (t.status === "called" || t.status === "serving") {
       const startedAt = t.servingStartedAt ?? t.calledAt;
       if (startedAt) {
@@ -121,8 +217,14 @@ function toQueueView(
   queue: QueueDoc,
   activeTickets: TicketDoc[],
   tenantMeta?: { slug?: string; verified?: boolean },
+  measuredPace?: number,
 ): QueueView {
-  const ticketViews = buildTicketViews(activeTickets);
+  const waitMeta = computeQueueWaitMeta(queue, activeTickets, measuredPace);
+  const ticketViews = buildTicketViews(
+    activeTickets,
+    queue.avgServiceTimeMinutes,
+    measuredPace,
+  );
   return {
     id: queue._id.toString(),
     tenantId: queue.tenantId.toString(),
@@ -138,7 +240,11 @@ function toQueueView(
     ticketPrefix: queue.ticketPrefix,
     totalServed: queue.totalServed,
     waitingCount: activeTickets.length,
-    estimatedWaitMinutes: computeNextJoinWaitMinutes(activeTickets),
+    estimatedWaitMinutes: waitMeta.estimatedWaitMinutes,
+    oldestWaitMinutes: waitMeta.oldestWaitMinutes,
+    waitState: waitMeta.waitState,
+    effectiveServiceMinutes: waitMeta.effectiveServiceMinutes,
+    paceSource: waitMeta.paceSource,
     location: {
       address: queue.location?.address ?? "",
       lat: queue.location?.lat ?? null,
@@ -259,21 +365,66 @@ export class QueueService {
     });
   }
 
+  private async computeMeasuredPaceByQueue(
+    queueIds: mongoose.Types.ObjectId[],
+  ): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (queueIds.length === 0) return out;
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recentServed = await TicketModel.find({
+      queueId: { $in: queueIds },
+      status: "served",
+      completedAt: { $gte: since },
+    })
+      .select("queueId calledAt servingStartedAt completedAt")
+      .sort({ completedAt: -1 })
+      .limit(500)
+      .lean();
+
+    const samplesByQueue = new Map<string, number[]>();
+    for (const doc of recentServed) {
+      const start = doc.servingStartedAt ?? doc.calledAt;
+      if (!start || !doc.completedAt) continue;
+      const diffSec = (doc.completedAt.getTime() - start.getTime()) / 1000;
+      // Exclude instant direct-serve clicks (< 10s) and extreme outliers (> 4h)
+      if (diffSec < 10 || diffSec > 14_400) continue;
+      const key = doc.queueId.toString();
+      const arr = samplesByQueue.get(key) ?? [];
+      if (arr.length < 10) {
+        arr.push(diffSec / 60);
+        samplesByQueue.set(key, arr);
+      }
+    }
+
+    for (const [key, samples] of samplesByQueue.entries()) {
+      if (samples.length >= 2) {
+        out.set(key, Math.max(1, Math.round(median(samples))));
+      }
+    }
+    return out;
+  }
+
   async getQueueView(queueId: string, viewer?: ActorInfo): Promise<QueueView> {
     if (!mongoose.isValidObjectId(queueId)) throw AppError.badRequest("Invalid queue ID");
     const queue = await QueueModel.findById(queueId);
     if (!queue) throw AppError.notFound("Queue not found");
-    const [activeTickets, tenant] = await Promise.all([
+    const [activeTickets, tenant, measuredByQueue] = await Promise.all([
       TicketModel.find({
         queueId: queue._id,
         status: { $in: ACTIVE_TICKET_STATUSES },
       }).sort({ sortOrder: 1, sequence: 1 }),
       TenantModel.findById(queue.tenantId).select("slug verified").lean(),
+      this.computeMeasuredPaceByQueue([queue._id]),
     ]);
-    const view = toQueueView(queue, activeTickets, {
-      slug: tenant?.slug,
-      verified: Boolean(tenant?.verified),
-    });
+    const view = toQueueView(
+      queue,
+      activeTickets,
+      {
+        slug: tenant?.slug,
+        verified: Boolean(tenant?.verified),
+      },
+      measuredByQueue.get(queue._id.toString()),
+    );
     return this.redactViewForViewer(view, viewer);
   }
 
@@ -313,12 +464,13 @@ export class QueueService {
 
     const queueIds = queues.map((q) => q._id);
     const tenantIds = [...new Set(queues.map((q) => q.tenantId.toString()))];
-    const [activeTickets, tenants] = await Promise.all([
+    const [activeTickets, tenants, measuredByQueue] = await Promise.all([
       TicketModel.find({
         queueId: { $in: queueIds },
         status: { $in: ACTIVE_TICKET_STATUSES },
       }).sort({ sortOrder: 1, sequence: 1 }),
       TenantModel.find({ _id: { $in: tenantIds } }).select("_id slug verified").lean(),
+      this.computeMeasuredPaceByQueue(queueIds),
     ]);
     const tenantMetaById = new Map(
       tenants.map((t) => [t._id.toString(), { slug: t.slug, verified: Boolean(t.verified) }]),
@@ -338,13 +490,26 @@ export class QueueService {
           q,
           ticketsByQueue.get(q._id.toString()) ?? [],
           tenantMetaById.get(q.tenantId.toString()),
+          measuredByQueue.get(q._id.toString()),
         ),
         viewer,
       ),
     );
   }
 
-  async listMyTickets(userId: string): Promise<Array<TicketView & { queueName: string; tenantName: string; queueStatus: QueueStatus }>> {
+  async listMyTickets(
+    userId: string,
+  ): Promise<
+    Array<
+      TicketView & {
+        queueName: string;
+        tenantName: string;
+        queueStatus: QueueStatus;
+        waitState?: WaitState;
+        oldestWaitMinutes?: number;
+      }
+    >
+  > {
     const myDocs = await TicketModel.find({
       customerUserId: new mongoose.Types.ObjectId(userId),
     })
@@ -353,20 +518,27 @@ export class QueueService {
 
     if (myDocs.length === 0) return [];
     const queueIds = [...new Set(myDocs.map((d) => d.queueId.toString()))];
-    const queues = await QueueModel.find({ _id: { $in: queueIds } }).lean();
+    const queueObjectIds = queueIds.map((id) => new mongoose.Types.ObjectId(id));
+    const [queues, activeAll, measuredByQueue] = await Promise.all([
+      QueueModel.find({ _id: { $in: queueObjectIds } }),
+      TicketModel.find({
+        queueId: { $in: queueObjectIds },
+        status: { $in: ACTIVE_TICKET_STATUSES },
+      }).sort({ sortOrder: 1, sequence: 1 }),
+      this.computeMeasuredPaceByQueue(queueObjectIds),
+    ]);
     const queueById = new Map(queues.map((q) => [q._id.toString(), q]));
 
-    const activeAll = await TicketModel.find({
-      queueId: { $in: queueIds },
-      status: { $in: ACTIVE_TICKET_STATUSES },
-    }).sort({ sortOrder: 1, sequence: 1 });
-
     const activeViewsByQueue = new Map<string, TicketView[]>();
+    const waitMetaByQueue = new Map<string, QueueWaitMeta>();
     for (const qid of queueIds) {
-      activeViewsByQueue.set(
-        qid,
-        buildTicketViews(activeAll.filter((t) => t.queueId.toString() === qid)),
-      );
+      const q = queueById.get(qid);
+      const qActive = activeAll.filter((t) => t.queueId.toString() === qid);
+      const measured = measuredByQueue.get(qid);
+      activeViewsByQueue.set(qid, buildTicketViews(qActive, q?.avgServiceTimeMinutes, measured));
+      if (q) {
+        waitMetaByQueue.set(qid, computeQueueWaitMeta(q, qActive, measured));
+      }
     }
 
     return myDocs.map((d) => {
@@ -374,11 +546,14 @@ export class QueueService {
       const q = queueById.get(qid);
       const liveView = activeViewsByQueue.get(qid)?.find((v) => v.id === d._id.toString());
       const base = liveView ?? buildSingleTicketView(d, null, 0);
+      const meta = waitMetaByQueue.get(qid);
       return {
         ...base,
         queueName: q?.name ?? "Queue",
         tenantName: q?.tenantName ?? "Business",
         queueStatus: q?.status ?? "closed",
+        waitState: meta?.waitState,
+        oldestWaitMinutes: meta?.oldestWaitMinutes,
       };
     });
   }

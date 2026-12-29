@@ -145,6 +145,34 @@ export class NotificationService {
     );
   }
 
+  async sendTestEmail(userId: string): Promise<{ ok: true; mode: string; to: string; message: string }> {
+    const user = await UserModel.findById(userId).select("email name").lean();
+    if (!user?.email) {
+      throw new Error("Account email not found");
+    }
+    const mode = this.emailProvider.mode ?? "unknown";
+    if (mode === "console" || mode === "disabled") {
+      return {
+        ok: true,
+        mode,
+        to: user.email,
+        message: `Email provider is running in "${mode}" mode — no real inbox email was sent. Set EMAIL_PROVIDER=smtp (with SMTP_USER & SMTP_PASS) on Azure.`,
+      };
+    }
+    await this.emailProvider.send({
+      to: user.email,
+      subject: "QueueSys test email",
+      text: `Hi ${user.name}, your QueueSys email notifications are working!`,
+      html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Test Email</h2><p style="margin:0;font-size:14px;color:#cbd5e1;">Hi ${escapeHtml(user.name)}, your QueueSys email notifications are configured and delivering to your inbox.</p></div>`,
+    });
+    return {
+      ok: true,
+      mode,
+      to: user.email,
+      message: `Test email sent to ${user.email} via ${mode.toUpperCase()}. Check Inbox and Spam/Promotions.`,
+    };
+  }
+
   async close(): Promise<void> {
     await this.worker?.close();
     await this.bullQueue?.close();

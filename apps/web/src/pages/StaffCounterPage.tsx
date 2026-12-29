@@ -79,12 +79,18 @@ export function StaffCounterPage({
     }: {
       queueId: string;
       ticketId: string;
-      action: "serve" | "skip" | "no-show";
+      action: "call" | "serve" | "skip" | "no-show";
     }) =>
       apiRequest(`/queues/${queueId}/tickets/${ticketId}/${action}`, { method: "POST" }),
     onSuccess: (_, vars) => {
       const label =
-        vars.action === "serve" ? "served" : vars.action === "skip" ? "skipped" : "no-show";
+        vars.action === "call"
+          ? "called — customer notified!"
+          : vars.action === "serve"
+            ? "served"
+            : vars.action === "skip"
+              ? "skipped"
+              : "no-show";
       onNotify(`Ticket marked ${label}`);
       refresh();
     },
@@ -297,7 +303,28 @@ export function StaffCounterPage({
                     )}
 
                     {/* High-speed Action Buttons */}
-                    <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div
+                      className={`mt-6 grid grid-cols-1 gap-2 ${
+                        currentTicket.status === "waiting" ? "sm:grid-cols-4" : "sm:grid-cols-3"
+                      }`}
+                    >
+                      {currentTicket.status === "waiting" && (
+                        <Button
+                          size="lg"
+                          variant="primary"
+                          className="w-full"
+                          disabled={act.isPending}
+                          onClick={() =>
+                            act.mutate({
+                              queueId: activeQueue.id,
+                              ticketId: currentTicket.id,
+                              action: "call",
+                            })
+                          }
+                        >
+                          <BellRing className="h-4 w-4" /> Call
+                        </Button>
+                      )}
                       <Button
                         size="lg"
                         variant="dark"

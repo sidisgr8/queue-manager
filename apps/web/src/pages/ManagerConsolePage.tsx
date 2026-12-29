@@ -38,6 +38,7 @@ import { apiRequest } from "../api/client";
 import {
   compressImageToDataUrl,
   extractCoordsFromMapsUrl,
+  formatMinutesCompact,
   formatWaitSince,
   getGoogleMapsUrl,
 } from "../utils/format";
@@ -582,6 +583,11 @@ export function ManagerConsolePage({
                       <Badge tone="neutral" className="font-mono text-[10px] px-1.5 py-0">
                         Prefix: {q.ticketPrefix}
                       </Badge>
+                      {q.waitingCount > 0 && (q.waitState === "stalled" || q.waitState === "delayed") && (
+                        <Badge tone="warning" className="font-mono text-[10px] px-1.5 py-0">
+                          {q.waitState === "stalled" ? "Stalled" : "Delayed"} ({formatMinutesCompact(q.oldestWaitMinutes ?? 0)})
+                        </Badge>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
                       <span>{q.category}</span>
@@ -593,9 +599,16 @@ export function ManagerConsolePage({
                       <span>·</span>
                       <span>{q.totalServed} served</span>
                       <span>·</span>
-                      <span>~{q.estimatedWaitMinutes}m next wait</span>
+                      <span>
+                        {q.waitState === "stalled" || q.waitState === "delayed"
+                          ? `oldest ${formatMinutesCompact(q.oldestWaitMinutes ?? 0)}`
+                          : `~${q.estimatedWaitMinutes}m next wait`}
+                      </span>
                       <span>·</span>
-                      <span>~{q.avgServiceTimeMinutes}m avg</span>
+                      <span>
+                        ~{q.effectiveServiceMinutes ?? q.avgServiceTimeMinutes}m{" "}
+                        {q.paceSource === "measured" ? "actual" : "avg"}
+                      </span>
                       {mapsUrl && (
                         <>
                           <span>·</span>

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
 import { createTestContext, type TestContext } from "./helpers.js";
 import { QueueEventModel } from "../src/modules/queues/queueEvent.model.js";
+import { TicketModel } from "../src/modules/queues/ticket.model.js";
 
 describe("Core Queue & Ticket Engine", () => {
   let ctx: TestContext;
@@ -136,5 +137,82 @@ describe("Core Queue & Ticket Engine", () => {
       .set("Authorization", `Bearer ${extra.body.accessToken}`)
       .send({});
     expect(res.status).toBe(409);
+  });
+
+  it("detects stalled queues and uses measured pace from recent served tickets", async () => {
+    const qRes = await request(ctx.deps.app)
+      .post("/api/v1/queues")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "Wait Honesty", category: "Hospital", avgServiceTimeMinutes: 5, ticketPrefix: "W" });
+    const wQueueId = qRes.body.queue.id as string;
+
+    await request(ctx.deps.app)
+      .post(`/api/v1/queues/${wQueueId}/tickets`)
+      .set("Authorization", `Bearer ${customerTokens[0]}`)
+      .send({});
+    await request(ctx.deps.app)
+      .post(`/api/v1/queues/${wQueueId}/tickets`)
+      .set("Authorization", `Bearer ${customerTokens[1]}`)
+      .send({});
+
+    // Fresh tickets: normal configured estimate (2 × 5 = 10 min)
+    const fresh = await request(ctx.deps.app)
+      .get(`/api/v1/queues/${wQueueId}`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(fresh.body.queue.waitState).toBe("normal");
+    expect(fresh.body.queue.estimatedWaitMinutes).toBe(10);
+    expect(fresh.body.queue.paceSource).toBe("configured");
+
+    // Backdate tickets to 45 minutes ago -> must detect stalled
+    const fortyFiveAgo = new Date(Date.now() - 45 * 60_000);
+    await TicketModel.updateMany({ queueId: wQueueId }, { $set: { joinedAt: fortyFiveAgo } });
+
+    const stalled = await request(ctx.deps.app)
+      .get(`/api/v1/queues/${wQueueId}`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(stalled.body.queue.waitState).toBe("stalled");
+    expect(stalled.body.queue.oldestWaitMinutes).toBeGreaterThanOrEqual(44);
+
+    // Add 2 recent served tickets taking 12 minutes each -> measured pace = 12 min
+    const now = Date.now();
+    await TicketModel.insertMany([
+      {
+        tenantId: stalled.body.queue.tenantId,
+        queueId: wQueueId,
+        ticketNumber: "W-901",
+        verificationCode: "ABCD",
+        sequence: 901,
+        sortOrder: 901000,
+        customerUserId: (await TicketModel.findOne({ queueId: wQueueId }))!.customerUserId,
+        customerName: "Past 1",
+        status: "served",
+        expectedMinutes: 5,
+        joinedAt: new Date(now - 30 * 60_000),
+        calledAt: new Date(now - 24 * 60_000),
+        completedAt: new Date(now - 12 * 60_000),
+      },
+      {
+        tenantId: stalled.body.queue.tenantId,
+        queueId: wQueueId,
+        ticketNumber: "W-902",
+        verificationCode: "EFGH",
+        sequence: 902,
+        sortOrder: 902000,
+        customerUserId: (await TicketModel.findOne({ queueId: wQueueId }))!.customerUserId,
+        customerName: "Past 2",
+        status: "served",
+        expectedMinutes: 5,
+        joinedAt: new Date(now - 25 * 60_000),
+        calledAt: new Date(now - 14 * 60_000),
+        completedAt: new Date(now - 2 * 60_000),
+      },
+    ]);
+
+    const measured = await request(ctx.deps.app)
+      .get(`/api/v1/queues/${wQueueId}`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(measured.body.queue.paceSource).toBe("measured");
+    expect(measured.body.queue.effectiveServiceMinutes).toBe(12);
+    expect(measured.body.queue.estimatedWaitMinutes).toBe(24);
   });
 });

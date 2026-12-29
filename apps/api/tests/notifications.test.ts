@@ -210,4 +210,14 @@ describe("Turn, Next-Up & Business Owner Notifications", () => {
     expect(ownerEmails).toHaveLength(1);
     expect(ownerEmails[0]!.subject).toBe("Joined General OPD");
   });
+
+  it("reports active email provider mode via POST /notifications/test-email", async () => {
+    const res = await request(ctx.deps.app)
+      .post("/api/v1/notifications/test-email")
+      .set("Authorization", `Bearer ${ownerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.mode).toBe("disabled");
+    expect(res.body.to).toBe("notif-owner@example.com");
+  });
 });

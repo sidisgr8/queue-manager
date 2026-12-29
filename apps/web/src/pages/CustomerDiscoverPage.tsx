@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublicUser, QueueCategory, QueueView, TicketView } from "@queuesys/contracts";
 import { BadgeCheck, ExternalLink, MapPin, Search, Ticket } from "lucide-react";
 import { apiRequest } from "../api/client";
-import { getGoogleMapsUrl, haversineKm } from "../utils/format";
+import { formatMinutesCompact, getGoogleMapsUrl, haversineKm } from "../utils/format";
 import {
   Button,
   Dialog,
@@ -125,10 +125,16 @@ export function CustomerDiscoverPage({
     }
     if (sortBy === "shortest-wait") {
       return [...filtered].sort((a, b) => {
-        // Always rank open queues ahead of paused/closed queues for shortest wait
-        const aOpen = a.status === "open" ? 0 : 1;
-        const bOpen = b.status === "open" ? 0 : 1;
-        if (aOpen !== bOpen) return aOpen - bOpen;
+        // Rank open moving queues ahead of delayed/stalled or paused/closed queues
+        const rank = (q: QueueView) => {
+          if (q.status !== "open") return 3;
+          if (q.waitState === "stalled") return 2;
+          if (q.waitState === "delayed") return 1;
+          return 0;
+        };
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra !== rb) return ra - rb;
         return (
           a.estimatedWaitMinutes - b.estimatedWaitMinutes ||
           a.waitingCount - b.waitingCount
@@ -365,17 +371,29 @@ export function CustomerDiscoverPage({
                       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block sm:shrink-0 sm:text-right tabular-nums">
                         <span
                           className={`font-mono text-lg font-bold leading-tight whitespace-nowrap sm:block ${
-                            isOpen ? "text-mint" : "text-ink-muted"
+                            !isOpen
+                              ? "text-ink-muted"
+                              : q.waitState === "stalled" || q.waitState === "delayed"
+                                ? "text-accent"
+                                : "text-mint"
                           }`}
                         >
                           {!isOpen
                             ? `${q.waitingCount} in line`
-                            : q.estimatedWaitMinutes === 0
-                              ? "No wait"
-                              : `~${q.estimatedWaitMinutes} min wait`}
+                            : q.waitState === "stalled"
+                              ? `Stalled · ${formatMinutesCompact(q.oldestWaitMinutes ?? 0)}`
+                              : q.waitState === "delayed"
+                                ? `Delayed · ${formatMinutesCompact(q.oldestWaitMinutes ?? 0)}`
+                                : q.estimatedWaitMinutes === 0
+                                  ? "No wait"
+                                  : `~${q.estimatedWaitMinutes} min wait`}
                         </span>
                         <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
-                          {q.waitingCount} waiting · ~{q.avgServiceTimeMinutes}m pace
+                          {q.waitState === "stalled"
+                            ? `${q.waitingCount} waiting · line hasn't moved`
+                            : q.waitState === "delayed"
+                              ? `${q.waitingCount} waiting · running behind`
+                              : `${q.waitingCount} waiting · ~${q.effectiveServiceMinutes ?? q.avgServiceTimeMinutes}m ${q.paceSource === "measured" ? "actual" : "pace"}`}
                           {q.maxCapacity !== null && ` · Cap ${q.maxCapacity}`}
                         </span>
                       </div>
@@ -433,8 +451,17 @@ export function CustomerDiscoverPage({
                           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
                             Ticket {myTicket.ticketNumber}
                           </span>
-                          <span className="font-mono text-[11px] font-semibold text-mint tabular-nums">
-                            Pos #{myTicket.position ?? "—"} · ~{myTicket.estimatedWaitMinutes}m
+                          <span
+                            className={`font-mono text-[11px] font-semibold tabular-nums ${
+                              q.waitState === "stalled" || q.waitState === "delayed"
+                                ? "text-accent"
+                                : "text-mint"
+                            }`}
+                          >
+                            Pos #{myTicket.position ?? "—"} ·{" "}
+                            {q.waitState === "stalled" || q.waitState === "delayed"
+                              ? "Delayed"
+                              : `~${myTicket.estimatedWaitMinutes}m`}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -546,8 +573,18 @@ export function CustomerDiscoverPage({
                   <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Est. Wait
                   </span>
-                  <span className="font-mono text-[26px] font-bold leading-tight text-mint tabular-nums">
-                    ~{primaryActive.ticket.estimatedWaitMinutes}m
+                  <span
+                    className={`font-mono text-[26px] font-bold leading-tight tabular-nums ${
+                      primaryActive.queue.waitState === "stalled" ||
+                      primaryActive.queue.waitState === "delayed"
+                        ? "text-accent"
+                        : "text-mint"
+                    }`}
+                  >
+                    {primaryActive.queue.waitState === "stalled" ||
+                    primaryActive.queue.waitState === "delayed"
+                      ? "Delayed"
+                      : `~${primaryActive.ticket.estimatedWaitMinutes}m`}
                   </span>
                 </div>
               </div>

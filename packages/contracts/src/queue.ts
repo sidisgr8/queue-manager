@@ -13,6 +13,9 @@ export type QueueCategory = z.infer<typeof QueueCategorySchema>;
 export const QueueStatusSchema = z.enum(["open", "paused", "closed"]);
 export type QueueStatus = z.infer<typeof QueueStatusSchema>;
 
+export const WaitStateSchema = z.enum(["normal", "delayed", "stalled"]);
+export type WaitState = z.infer<typeof WaitStateSchema>;
+
 export const TicketStatusSchema = z.enum([
   "waiting",
   "called",
@@ -136,6 +139,10 @@ export const QueueViewSchema = z.object({
   totalServed: z.number(),
   waitingCount: z.number(),
   estimatedWaitMinutes: z.number(),
+  oldestWaitMinutes: z.number().optional(),
+  waitState: WaitStateSchema.optional(),
+  effectiveServiceMinutes: z.number().optional(),
+  paceSource: z.enum(["configured", "measured"]).optional(),
   location: z.object({
     address: z.string(),
     lat: z.number().nullable(),
