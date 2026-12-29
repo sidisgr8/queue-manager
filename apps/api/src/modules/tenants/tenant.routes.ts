@@ -1,5 +1,9 @@
 import { Router, type RequestHandler } from "express";
-import { CreateLocationRequestSchema, CreateTenantRequestSchema } from "@queuesys/contracts";
+import {
+  CreateLocationRequestSchema,
+  CreateTenantRequestSchema,
+  UpdateTenantRequestSchema,
+} from "@queuesys/contracts";
 import { validateBody } from "../../shared/middleware/validate.js";
 import { AppError } from "../../shared/errors.js";
 import {
@@ -7,9 +11,10 @@ import {
   createTenantWithOwner,
   listLocations,
   listUserTenants,
+  requireTenantMembership,
+  updateTenant,
 } from "./tenant.service.js";
 import { AuditLogModel } from "./auditLog.model.js";
-import { requireTenantMembership } from "./tenant.service.js";
 import mongoose from "mongoose";
 
 function getParam(val: string | string[] | undefined, name: string): string {
@@ -40,6 +45,20 @@ export function createTenantRouter(authenticate: RequestHandler): Router {
       next(err);
     }
   });
+
+  router.patch(
+    "/:tenantId",
+    validateBody(UpdateTenantRequestSchema),
+    async (req, res, next) => {
+      try {
+        const tenantId = getParam(req.params.tenantId, "tenantId");
+        const tenant = await updateTenant(tenantId, req.auth!.userId, req.body);
+        res.json({ tenant });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.get("/:tenantId/locations", async (req, res, next) => {
     try {

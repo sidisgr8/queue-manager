@@ -14,6 +14,7 @@ export interface UserDoc extends Document {
   name: string;
   role: UserRole;
   emailVerified: boolean;
+  emailNotifications: boolean;
   activeTenantId: mongoose.Types.ObjectId | null;
   oauthAccounts: OAuthAccountLink[];
   createdAt: Date;
@@ -41,6 +42,7 @@ const userSchema = new Schema<UserDoc>(
       default: "customer",
     },
     emailVerified: { type: Boolean, default: false },
+    emailNotifications: { type: Boolean, default: true },
     activeTenantId: { type: Schema.Types.ObjectId, ref: "Tenant", default: null },
     oauthAccounts: { type: [oauthAccountSchema], default: [] },
   },

@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import type {
+  ChangePasswordRequest,
   ForgotPasswordRequest,
   LoginRequest,
   PublicUser,
   RegisterRequest,
   ResetPasswordRequest,
+  UpdateProfileRequest,
 } from "@queuesys/contracts";
 import type { AppEnv } from "../../config/env.js";
 import type { EmailProvider } from "../../shared/email/emailProvider.js";
@@ -17,6 +19,7 @@ import { SessionModel } from "./session.model.js";
 import { AuthTokenModel, type AuthTokenType } from "./authToken.model.js";
 import { createTenantWithOwner } from "../tenants/tenant.service.js";
 import { recordAuditLog } from "../tenants/auditLog.model.js";
+import { ACTIVE_TICKET_STATUSES, TicketModel } from "../queues/ticket.model.js";
 import type { OAuthProfile } from "./oauth.service.js";
 
 export interface SessionMeta {
@@ -38,6 +41,8 @@ export function toPublicUser(user: UserDoc): PublicUser {
     name: user.name,
     role: user.role,
     emailVerified: user.emailVerified,
+    emailNotifications: user.emailNotifications !== false,
+    hasPassword: Boolean(user.passwordHash),
     linkedProviders: user.oauthAccounts.map((a) => a.provider),
     activeTenantId: user.activeTenantId ? user.activeTenantId.toString() : null,
     createdAt: user.createdAt.toISOString(),
@@ -465,5 +470,64 @@ export class AuthService {
     const user = await UserModel.findById(userId);
     if (!user) throw AppError.notFound("User not found");
     return toPublicUser(user);
+  }
+
+  async updateProfile(userId: string, input: UpdateProfileRequest): Promise<PublicUser> {
+    const user = await UserModel.findById(userId);
+    if (!user) throw AppError.notFound("User not found");
+
+    const previousName = user.name;
+    if (input.name !== undefined) {
+      user.name = input.name.trim();
+    }
+    if (input.emailNotifications !== undefined) {
+      user.emailNotifications = input.emailNotifications;
+    }
+    await user.save();
+
+    // Sync active tickets so staff see the updated display name immediately
+    if (input.name !== undefined && user.name !== previousName) {
+      await TicketModel.updateMany(
+        {
+          customerUserId: user._id,
+          status: { $in: ACTIVE_TICKET_STATUSES },
+        },
+        { $set: { customerName: user.name } },
+      );
+    }
+
+    await recordAuditLog({
+      tenantId: user.activeTenantId,
+      actorUserId: user._id,
+      action: "auth.profile_updated",
+      resourceType: "user",
+      resourceId: user._id.toString(),
+    });
+
+    return toPublicUser(user);
+  }
+
+  async changePassword(userId: string, input: ChangePasswordRequest): Promise<void> {
+    const user = await UserModel.findById(userId);
+    if (!user) throw AppError.notFound("User not found");
+    if (!user.passwordHash) {
+      throw AppError.badRequest(
+        "This account uses Google Sign-In. Use Forgot Password to set a local password first.",
+      );
+    }
+    const ok = await verifyPassword(input.currentPassword, user.passwordHash);
+    if (!ok) {
+      throw AppError.unauthorized("Current password is incorrect");
+    }
+    user.passwordHash = await hashPassword(input.newPassword, this.env.BCRYPT_ROUNDS);
+    await user.save();
+
+    await recordAuditLog({
+      tenantId: user.activeTenantId,
+      actorUserId: user._id,
+      action: "auth.password_changed",
+      resourceType: "user",
+      resourceId: user._id.toString(),
+    });
   }
 }

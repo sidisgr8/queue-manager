@@ -543,7 +543,8 @@ export class QueueService {
       ticketId: ticket._id.toString(),
       type: "ticket_joined",
       title: `Joined ${updatedQueue.name}`,
-      message: `Your ticket number is ${ticketNumber}.`,
+      message: `Your ticket is ${ticketNumber} (PIN: ${verificationCode}) at ${updatedQueue.tenantName}. We'll notify you when it's your turn.`,
+      sendEmail: true,
     });
 
     const queueView = await this.getQueueView(queueId);
@@ -661,16 +662,35 @@ export class QueueService {
       metadata: { ticketNumber: ticket.ticketNumber },
     });
 
-    if (["called", "served", "skipped", "cancelled"].includes(targetStatus)) {
+    if (["called", "served", "skipped", "cancelled", "left"].includes(targetStatus)) {
+      const notifType =
+        targetStatus === "called"
+          ? "ticket_called"
+          : targetStatus === "served"
+            ? "ticket_served"
+            : targetStatus === "skipped"
+              ? "ticket_skipped"
+              : "ticket_cancelled";
+      const notifTitle =
+        targetStatus === "left"
+          ? `Left ${queue.name}`
+          : targetStatus === "called"
+            ? `It's your turn in ${queue.name}`
+            : `Ticket ${ticket.ticketNumber} ${targetStatus}`;
+      const notifMessage =
+        targetStatus === "left"
+          ? `Ticket ${ticket.ticketNumber} has been removed from ${queue.name} (${queue.tenantName}). Your spot has been released.`
+          : `Your ticket ${ticket.ticketNumber}${ticket.verificationCode ? ` (PIN: ${ticket.verificationCode})` : ""} in ${queue.name} is now marked as ${targetStatus}.`;
+
       await this.notifications.enqueue({
         userId: ticket.customerUserId.toString(),
         tenantId: queue.tenantId.toString(),
         queueId: queue._id.toString(),
         ticketId: ticket._id.toString(),
-        type: targetStatus === "called" ? "ticket_called" : targetStatus === "served" ? "ticket_served" : targetStatus === "skipped" ? "ticket_skipped" : "ticket_cancelled",
-        title: `Ticket ${ticket.ticketNumber} ${targetStatus}`,
-        message: `Your ticket in ${queue.name} is now marked as ${targetStatus}.`,
-        sendEmail: targetStatus === "called",
+        type: notifType,
+        title: notifTitle,
+        message: notifMessage,
+        sendEmail: targetStatus === "called" || targetStatus === "left" || targetStatus === "cancelled",
       });
     }
 

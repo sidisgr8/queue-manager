@@ -17,6 +17,11 @@ export const CreateTenantRequestSchema = z.object({
 });
 export type CreateTenantRequest = z.infer<typeof CreateTenantRequestSchema>;
 
+export const UpdateTenantRequestSchema = z.object({
+  name: z.string().trim().min(2, "Business name must be at least 2 characters").max(120),
+});
+export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;
+
 export const CreateLocationRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().max(300).default(""),
@@ -36,6 +41,7 @@ export const TenantSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
+  verified: z.boolean().optional(),
   role: UserRoleSchema,
   createdAt: z.string(),
 });

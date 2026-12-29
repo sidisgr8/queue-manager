@@ -90,8 +90,11 @@ export class NotificationService {
 
     if (payload.sendEmail) {
       try {
-        const user = await UserModel.findById(payload.userId).select("email").lean();
-        if (user?.email) {
+        const user = await UserModel.findById(payload.userId)
+          .select("email emailNotifications")
+          .lean();
+        // Respect user's email notification preference (defaults to ON when unset)
+        if (user?.email && user.emailNotifications !== false) {
           await this.emailProvider.send({
             to: user.email,
             subject: payload.title,

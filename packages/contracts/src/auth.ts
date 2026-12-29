@@ -62,12 +62,26 @@ export const UpgradeToBusinessRequestSchema = z.object({
 });
 export type UpgradeToBusinessRequest = z.infer<typeof UpgradeToBusinessRequestSchema>;
 
+export const UpdateProfileRequestSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(100).optional(),
+  emailNotifications: z.boolean().optional(),
+});
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
+export const ChangePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1, "Current password is required").max(128),
+  newPassword: StrongPasswordSchema,
+});
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
+
 export const PublicUserSchema = z.object({
   id: z.string(),
   email: z.string().email(),
   name: z.string(),
   role: UserRoleSchema,
   emailVerified: z.boolean(),
+  emailNotifications: z.boolean().optional(),
+  hasPassword: z.boolean().optional(),
   linkedProviders: z.array(OAuthProviderSchema),
   activeTenantId: z.string().nullable(),
   createdAt: z.string(),

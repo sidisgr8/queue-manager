@@ -93,6 +93,24 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
     }
   };
 
+  const updateMe: RequestHandler = async (req, res, next) => {
+    try {
+      const user = await authService.updateProfile(req.auth!.userId, req.body);
+      res.json({ user });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const changePassword: RequestHandler = async (req, res, next) => {
+    try {
+      await authService.changePassword(req.auth!.userId, req.body);
+      res.json({ message: "Password updated successfully" });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   const verifyEmail: RequestHandler = async (req, res, next) => {
     try {
       const user = await authService.verifyEmail(req.body.token);
@@ -216,6 +234,8 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
     logout,
     logoutAll,
     me,
+    updateMe,
+    changePassword,
     verifyEmail,
     resendVerification,
     forgotPassword,

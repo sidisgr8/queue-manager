@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PublicUser } from "@queuesys/contracts";
-import { apiRequest, fetchCurrentUser, getAccessToken, setAccessToken } from "./api/client";
+import { apiRequest, fetchCurrentUser, getAccessToken, refreshSession, setAccessToken } from "./api/client";
 import { LoadingState, Toast } from "./components/ui";
 import { AppShell } from "./components/app/AppShell";
 import { LandingPage } from "./pages/LandingPage";
@@ -60,6 +60,19 @@ export default function App() {
     setUser(nextUser);
     setToken(nextToken);
   };
+
+  // Keep long-lived browser sessions fresh by silently refreshing the 15-min JWT every 12 min
+  useEffect(() => {
+    if (!user) return;
+    const interval = window.setInterval(async () => {
+      const refreshed = await refreshSession();
+      if (refreshed) {
+        setUser(refreshed.user);
+        setToken(refreshed.accessToken);
+      }
+    }, 12 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [user]);
 
   const clearSessionAndRedirect = () => {
     setAccessToken(null);
@@ -153,6 +166,7 @@ export default function App() {
               element={
                 <SettingsPage
                   user={user}
+                  onUserUpdated={(nextUser) => setUser(nextUser)}
                   onSignOut={() => void handleSignOut()}
                   onSignOutAll={() => void handleSignOutAll()}
                   onNotify={notify}

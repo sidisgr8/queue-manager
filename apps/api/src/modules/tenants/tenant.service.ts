@@ -6,10 +6,12 @@ import type {
   LocationSummary,
   MembershipRole,
   TenantSummary,
+  UpdateTenantRequest,
 } from "@queuesys/contracts";
 import { TenantModel } from "./tenant.model.js";
 import { MembershipModel } from "./membership.model.js";
 import { LocationModel } from "./location.model.js";
+import { QueueModel } from "../queues/queue.model.js";
 import { recordAuditLog } from "./auditLog.model.js";
 import { AppError } from "../../shared/errors.js";
 
@@ -80,6 +82,7 @@ export async function listUserTenants(userId: string): Promise<TenantSummary[]> 
       _id: mongoose.Types.ObjectId;
       name: string;
       slug: string;
+      verified?: boolean;
       createdAt: Date;
     } | null;
     if (!t || !t._id) continue;
@@ -87,11 +90,50 @@ export async function listUserTenants(userId: string): Promise<TenantSummary[]> 
       id: t._id.toString(),
       name: t.name,
       slug: t.slug,
+      verified: Boolean(t.verified),
       role: m.role,
       createdAt: t.createdAt.toISOString(),
     });
   }
   return results;
+}
+
+export async function updateTenant(
+  tenantId: string,
+  actorUserId: string,
+  input: UpdateTenantRequest,
+): Promise<TenantSummary> {
+  const role = await requireTenantMembership(tenantId, actorUserId, ["owner", "manager"]);
+  const tenant = await TenantModel.findByIdAndUpdate(
+    tenantId,
+    { $set: { name: input.name.trim() } },
+    { new: true },
+  );
+  if (!tenant) throw AppError.notFound("Tenant not found");
+
+  // Keep denormalized tenantName in sync across this tenant's queues
+  await QueueModel.updateMany(
+    { tenantId: tenant._id },
+    { $set: { tenantName: tenant.name } },
+  );
+
+  await recordAuditLog({
+    tenantId: tenant._id,
+    actorUserId,
+    action: "tenant.updated",
+    resourceType: "tenant",
+    resourceId: tenant._id.toString(),
+    metadata: { name: tenant.name },
+  });
+
+  return {
+    id: tenant._id.toString(),
+    name: tenant.name,
+    slug: tenant.slug,
+    verified: Boolean(tenant.verified),
+    role,
+    createdAt: tenant.createdAt.toISOString(),
+  };
 }
 
 export async function requireTenantMembership(

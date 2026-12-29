@@ -1,10 +1,12 @@
 import { Router, type RequestHandler } from "express";
 import {
+  ChangePasswordRequestSchema,
   ForgotPasswordRequestSchema,
   LoginRequestSchema,
   RegisterRequestSchema,
   ResendVerificationRequestSchema,
   ResetPasswordRequestSchema,
+  UpdateProfileRequestSchema,
   UpgradeToBusinessRequestSchema,
   VerifyEmailRequestSchema,
 } from "@queuesys/contracts";
@@ -30,6 +32,14 @@ export function createAuthRouter(
   router.post("/logout", controller.logout);
   router.post("/logout-all", authenticate, controller.logoutAll);
   router.get("/me", authenticate, controller.me);
+  router.patch("/me", authenticate, validateBody(UpdateProfileRequestSchema), controller.updateMe);
+  router.post(
+    "/change-password",
+    authenticate,
+    authLimiter,
+    validateBody(ChangePasswordRequestSchema),
+    controller.changePassword,
+  );
   router.post(
     "/upgrade-to-business",
     authenticate,
