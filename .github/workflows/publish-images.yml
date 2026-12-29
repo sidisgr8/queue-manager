@@ -45,21 +45,64 @@ jobs:
 
       - name: Build & push API image
         if: steps.check.outputs.ready == 'true'
+        env:
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -f apps/api/Dockerfile -t "$ACR_SERVER/queuesys-api:latest" .
+          docker build -f apps/api/Dockerfile \
+            -t "$ACR_SERVER/queuesys-api:$IMAGE_TAG" \
+            -t "$ACR_SERVER/queuesys-api:latest" .
+          docker push "$ACR_SERVER/queuesys-api:$IMAGE_TAG"
           docker push "$ACR_SERVER/queuesys-api:latest"
 
       - name: Build & push AI service image
         if: steps.check.outputs.ready == 'true'
+        env:
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t "$ACR_SERVER/queuesys-ai:latest" apps/ai-service
+          docker build \
+            -t "$ACR_SERVER/queuesys-ai:$IMAGE_TAG" \
+            -t "$ACR_SERVER/queuesys-ai:latest" apps/ai-service
+          docker push "$ACR_SERVER/queuesys-ai:$IMAGE_TAG"
           docker push "$ACR_SERVER/queuesys-ai:latest"
 
       - name: Build & push Web image (Nginx)
         if: steps.check.outputs.ready == 'true'
+        env:
+          IMAGE_TAG: ${{ github.sha }}
         run: |
           docker build -f apps/web/Dockerfile \
             --build-arg "VITE_API_URL=$API_URL/api/v1" \
             --build-arg "VITE_SOCKET_URL=$API_URL" \
+            -t "$ACR_SERVER/queuesys-web:$IMAGE_TAG" \
             -t "$ACR_SERVER/queuesys-web:latest" .
+          docker push "$ACR_SERVER/queuesys-web:$IMAGE_TAG"
           docker push "$ACR_SERVER/queuesys-web:latest"
+
+      - name: Check Azure deploy credentials
+        id: azure_check
+        if: steps.check.outputs.ready == 'true'
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          if [ -z "$AZURE_CREDENTIALS" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "AZURE_CREDENTIALS secret not set yet; skipping auto-deploy."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login to Azure
+        if: steps.azure_check.outputs.ready == 'true'
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy new images to Azure Container Apps
+        if: steps.azure_check.outputs.ready == 'true'
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          RG: queuesys-rg
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp update -n queuesys-api -g "$RG" --image "$ACR_SERVER/queuesys-api:$IMAGE_TAG"
+          az containerapp update -n queuesys-web -g "$RG" --image "$ACR_SERVER/queuesys-web:$IMAGE_TAG"
