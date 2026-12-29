@@ -8,112 +8,50 @@ import {
   useSpring,
   useTransform,
 } from "framer-motion";
-import { ArrowRight, Menu, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ArrowRight, Menu, Minus, Plus, X } from "lucide-react";
 import { QueueSysLogo } from "../components/ui";
-
-type IndustryKey = "clinic" | "bank" | "restaurant" | "service";
-
-interface IndustryDemo {
-  key: IndustryKey;
-  label: string;
-  queueName: string;
-  venue: string;
-  location: string;
-  ticketCode: string;
-  counter: string;
-  paceMin: number;
-  initialWaiting: number;
-  secondaryName: string;
-  secondaryMeta: string;
-  secondaryWaiting: number;
-}
-
-const INDUSTRY_DEMOS: Record<IndustryKey, IndustryDemo> = {
-  clinic: {
-    key: "clinic",
-    label: "Clinic",
-    queueName: "General Checkup",
-    venue: "City Care Clinic",
-    location: "Desk A · Wing 1",
-    ticketCode: "H-004",
-    counter: "Room 2",
-    paceMin: 5,
-    initialWaiting: 4,
-    secondaryName: "Diagnostics & Lab",
-    secondaryMeta: "Ground Floor · ~8 min/visit",
-    secondaryWaiting: 2,
-  },
-  bank: {
-    key: "bank",
-    label: "Bank",
-    queueName: "Advisory Desk",
-    venue: "Metro Central Branch",
-    location: "Counter 4 · Main Hall",
-    ticketCode: "B-019",
-    counter: "Window 4",
-    paceMin: 9,
-    initialWaiting: 3,
-    secondaryName: "Express Teller",
-    secondaryMeta: "Lobby · ~3 min/visit",
-    secondaryWaiting: 5,
-  },
-  restaurant: {
-    key: "restaurant",
-    label: "Restaurant",
-    queueName: "Walk-in Tables",
-    venue: "Harbor Kitchen",
-    location: "Patio & Main Dining",
-    ticketCode: "T-012",
-    counter: "Host Stand",
-    paceMin: 10,
-    initialWaiting: 6,
-    secondaryName: "Takeaway Pickup",
-    secondaryMeta: "Side Counter · ~4 min/order",
-    secondaryWaiting: 2,
-  },
-  service: {
-    key: "service",
-    label: "Service Desk",
-    queueName: "Device Drop-off",
-    venue: "Northside Support Hub",
-    location: "Bay 3 · Level 2",
-    ticketCode: "S-027",
-    counter: "Bay 3",
-    paceMin: 6,
-    initialWaiting: 3,
-    secondaryName: "Document Pickup",
-    secondaryMeta: "Express Lane · ~2 min/visit",
-    secondaryWaiting: 1,
-  },
-};
+import { HeroBoardWidget } from "../components/landing/HeroBoardWidget";
+import {
+  EASE_OUT,
+  Magnetic,
+  MaskedLine,
+  RollingValue,
+  SpotlightCard,
+} from "../components/landing/motion";
 
 const CAPABILITIES = [
   {
+    index: "01",
     title: "Customer self-service",
     description:
       "Visitors browse open nearby queues with photos and Google Maps links, add a short note, and join or leave remotely.",
   },
   {
+    index: "02",
     title: "Honest wait-time estimates",
     description:
       "Wait times adapt from recent served tickets and automatically flag delayed or stalled lines instead of showing stale estimates.",
   },
   {
+    index: "03",
     title: "Turn & owner alerts",
     description:
       "Customers get double-chime rings and emails when up next or called; business owners receive alerts on joins and leaves.",
   },
   {
+    index: "04",
     title: "Demand forecasting",
     description:
       "6-hour arrival forecasts help owners and managers prepare staffing ahead of peak waves, using your own history as the baseline.",
   },
   {
+    index: "05",
     title: "Event-backed analytics",
     description:
       "Track completion rate, median wait, true called-to-served durations, abandonment breakdown, peak hours, and CSV exports.",
   },
   {
+    index: "06",
     title: "Secure multi-tenant isolation",
     description:
       "Every business operates inside an isolated workspace with role-based access, Desk PINs, audit logs, and private customer views.",
@@ -122,25 +60,25 @@ const CAPABILITIES = [
 
 const STEPS = [
   {
-    label: "Step 1",
+    label: "01 / 04",
     title: "Set up your business",
     description:
       "Create your workspace with locations, pinned map coordinates, and queue photos so visitors recognize your desk.",
   },
   {
-    label: "Step 2",
+    label: "02 / 04",
     title: "Configure services & pace",
     description:
       "Set ticket prefixes, capacity limits, categories, and realistic per-ticket durations for every line you run.",
   },
   {
-    label: "Step 3",
+    label: "03 / 04",
     title: "Share live digital passes",
     description:
       "Customers discover your queue, see honest wait times, add visit notes, and hold a live pass from anywhere.",
   },
   {
-    label: "Step 4",
+    label: "04 / 04",
     title: "Call, serve & improve",
     description:
       "Run your desk from the keyboard-ready Staff Counter while analytics track real waits and peak hours automatically.",
@@ -192,13 +130,8 @@ const SAMPLE_CURVE = [
   { hour: "+6h", pct: 28 },
 ];
 
-const EASE_OUT = [0.22, 1, 0.36, 1] as const;
-
 export function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [industry, setIndustry] = useState<IndustryKey>("clinic");
-  const [position, setPosition] = useState(3);
-  const [ticketStatus, setTicketStatus] = useState<"waiting" | "called">("waiting");
 
   // Interactive wait-time simulator inside Capabilities
   const [simQueueCount, setSimQueueCount] = useState(4);
@@ -218,40 +151,17 @@ export function LandingPage() {
     target: heroRef,
     offset: ["start start", "end start"],
   });
-  const boardY = useTransform(heroScroll, [0, 1], [0, -34]);
+  const boardY = useTransform(heroScroll, [0, 1], [0, -32]);
   const backingY = useTransform(heroScroll, [0, 1], [0, -14]);
-  const heroCopyY = useTransform(heroScroll, [0, 1], [0, 22]);
+  const heroCopyY = useTransform(heroScroll, [0, 1], [0, 20]);
 
   // How-it-works scroll progress fill
   const stepsRef = useRef<HTMLElement>(null);
   const { scrollYProgress: stepsScroll } = useScroll({
     target: stepsRef,
-    offset: ["start 80%", "end 60%"],
+    offset: ["start 82%", "end 58%"],
   });
   const stepsLineX = useSpring(stepsScroll, { stiffness: 120, damping: 24 });
-
-  const demo = INDUSTRY_DEMOS[industry];
-  const estMinutes = Math.max(0, (position - 1) * demo.paceMin);
-
-  const switchIndustry = (next: IndustryKey) => {
-    setIndustry(next);
-    setPosition(3);
-    setTicketStatus("waiting");
-  };
-
-  const advancePreview = () => {
-    if (ticketStatus === "called") {
-      setPosition(3);
-      setTicketStatus("waiting");
-      return;
-    }
-    if (position <= 2) {
-      setPosition(1);
-      setTicketStatus("called");
-    } else {
-      setPosition((p) => p - 1);
-    }
-  };
 
   const visualDots = Math.min(simQueueCount, 12);
 
@@ -259,48 +169,44 @@ export function LandingPage() {
     <MotionConfig reducedMotion="user">
       <div className="flex min-h-screen flex-col bg-canvas text-ink">
         {/* Sticky Minimal Header + Scroll Progress Rail */}
-        <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 backdrop-blur-md">
+        <header className="sticky top-0 z-40 border-b border-line bg-canvas/88 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-10">
             <Link to="/" className="shrink-0">
               <QueueSysLogo size="md" />
             </Link>
 
             <nav aria-label="Primary" className="hidden items-center gap-8 md:flex">
-              <a
-                href="#product"
-                className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
-              >
-                Product
-              </a>
-              <a
-                href="#solutions"
-                className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
-              >
-                Solutions
-              </a>
-              <a
-                href="#how-it-works"
-                className="text-[13px] font-medium text-ink-muted transition-colors duration-[110ms] hover:text-ink"
-              >
-                How it works
-              </a>
+              {[
+                { href: "#product", label: "Product" },
+                { href: "#solutions", label: "Solutions" },
+                { href: "#how-it-works", label: "How it works" },
+              ].map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="group relative py-1 text-[13px] font-medium text-ink-muted transition-colors duration-150 hover:text-ink"
+                >
+                  {link.label}
+                  <span className="absolute bottom-0 left-0 h-px w-full origin-left scale-x-0 bg-accent transition-transform duration-200 ease-out group-hover:scale-x-100" />
+                </a>
+              ))}
             </nav>
 
             <div className="hidden items-center gap-3 md:flex">
               <Link
                 to="/login"
-                className="px-2.5 py-2 text-[13px] font-semibold text-ink transition-colors duration-[110ms] hover:text-accent"
+                className="px-2.5 py-2 text-[13px] font-semibold text-ink transition-colors duration-150 hover:text-accent"
               >
                 Sign in
               </Link>
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+              <Magnetic>
                 <Link
                   to="/register"
-                  className="inline-flex rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+                  className="inline-flex rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-accent-ink transition-colors duration-150 hover:bg-accent-hover"
                 >
                   Get started
                 </Link>
-              </motion.div>
+              </Magnetic>
             </div>
 
             <button
@@ -313,7 +219,6 @@ export function LandingPage() {
             </button>
           </div>
 
-          {/* Scroll-linked amber progress bar */}
           <motion.div
             aria-hidden="true"
             style={{ scaleX: progressScaleX, transformOrigin: "0% 50%" }}
@@ -371,23 +276,38 @@ export function LandingPage() {
           </AnimatePresence>
         </header>
 
-        {/* Dramatic Hero with Scroll Parallax */}
+        {/* Dramatic Hero with Hairline Grid, Masked Type & Interactive Board */}
         <section
           ref={heroRef}
           id="top"
-          className="bg-ticket-stage border-b border-line overflow-x-clip"
+          className="relative bg-ticket-stage border-b border-line overflow-x-clip"
         >
-          <div className="mx-auto grid max-w-[1360px] items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
+          {/* Ultra-subtle radial hairline grid (editorial texture, zero glow slop) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-[0.32]"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.035) 1px, transparent 1px)",
+              backgroundSize: "56px 56px",
+              maskImage:
+                "radial-gradient(ellipse 75% 70% at 50% 35%, #000 20%, transparent 100%)",
+              WebkitMaskImage:
+                "radial-gradient(ellipse 75% 70% at 50% 35%, #000 20%, transparent 100%)",
+            }}
+          />
+
+          <div className="relative mx-auto grid max-w-[1360px] items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
             {/* Hero Copy (6 cols) */}
             <motion.div
               style={{ y: heroCopyY }}
               className="min-w-0 space-y-6 lg:col-span-6"
             >
               <motion.div
-                initial={{ opacity: 0, y: 12 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, ease: EASE_OUT }}
-                className="inline-flex items-center gap-2 rounded-full border border-line bg-subtle px-3.5 py-1"
+                className="inline-flex items-center gap-2 rounded-full border border-line bg-subtle/90 px-3.5 py-1"
               >
                 <span className="relative flex h-2 w-2">
                   <motion.span
@@ -402,21 +322,20 @@ export function LandingPage() {
                 </span>
               </motion.div>
 
-              <motion.h1
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, delay: 0.08, ease: EASE_OUT }}
-                className="font-display text-[38px] font-semibold leading-[1.06] tracking-tight text-ink sm:text-[50px] lg:text-[58px]"
-              >
-                Your business moves.{" "}
-                <span className="italic font-medium text-accent">Your queues</span> should too.
-              </motion.h1>
+              <h1 className="font-display text-[36px] font-semibold leading-[1.06] tracking-tight text-ink sm:text-[46px] lg:text-[52px]">
+                <MaskedLine delay={0.05} className="xl:whitespace-nowrap">
+                  Your business moves.
+                </MaskedLine>
+                <MaskedLine delay={0.14} className="xl:whitespace-nowrap">
+                  <span className="italic font-medium text-accent">Your queues</span> should too.
+                </MaskedLine>
+              </h1>
 
               <motion.p
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55, delay: 0.16, ease: EASE_OUT }}
-                className="max-w-prose text-base leading-relaxed text-ink-muted"
+                transition={{ duration: 0.55, delay: 0.24, ease: EASE_OUT }}
+                className="max-w-lg text-base leading-relaxed text-ink-muted"
               >
                 Manage customer queues, reduce waiting times, and give every visitor a smoother
                 experience with one intelligent queue management platform.
@@ -425,266 +344,31 @@ export function LandingPage() {
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 0.24, ease: EASE_OUT }}
+                transition={{ duration: 0.5, delay: 0.32, ease: EASE_OUT }}
                 className="flex flex-wrap items-center gap-3 pt-1"
               >
-                <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
+                <Magnetic>
                   <Link
                     to="/register"
-                    className="inline-flex items-center gap-2 rounded-md bg-accent px-5 py-3 text-sm font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+                    className="group inline-flex items-center gap-2 rounded-md bg-accent px-5 py-3 text-sm font-semibold text-accent-ink transition-colors duration-150 hover:bg-accent-hover"
                   >
-                    Get started <ArrowRight className="h-4 w-4" />
+                    Get started{" "}
+                    <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </Link>
-                </motion.div>
-                <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
+                </Magnetic>
+                <Magnetic>
                   <a
                     href="#product"
-                    className="inline-flex items-center rounded-md border border-line bg-subtle px-5 py-3 text-sm font-semibold text-ink transition-colors duration-[110ms] hover:border-accent"
+                    className="inline-flex items-center rounded-md border border-line bg-subtle px-5 py-3 text-sm font-semibold text-ink transition-colors duration-150 hover:border-accent"
                   >
                     Explore the platform
                   </a>
-                </motion.div>
+                </Magnetic>
               </motion.div>
             </motion.div>
 
-            {/* Stacked Multi-Industry Departure Board & Dual Ticket Pass Centerpiece */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.18, ease: EASE_OUT }}
-              className="min-w-0 space-y-3 lg:col-span-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-                  {(Object.keys(INDUSTRY_DEMOS) as IndustryKey[]).map((key) => {
-                    const active = industry === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => switchIndustry(key)}
-                        className={`relative shrink-0 rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? "text-accent-ink"
-                            : "border border-line bg-surface text-ink-muted hover:border-accent hover:text-ink"
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="industry-pill"
-                            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-full bg-accent"
-                          />
-                        )}
-                        <span className="relative z-10">{INDUSTRY_DEMOS[key].label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Sample preview
-                </span>
-              </div>
-
-              <div className="relative">
-                {/* Peeking background stub shifting slightly slower on scroll */}
-                <motion.div
-                  aria-hidden="true"
-                  style={{ y: backingY }}
-                  className="pointer-events-none absolute -bottom-2.5 left-4 right-4 hidden h-full rounded-lg border border-line bg-subtle/40 sm:block"
-                />
-
-                <motion.div
-                  style={{ y: boardY }}
-                  className="relative space-y-4 rounded-lg border border-line bg-surface p-4 shadow-[var(--shadow-panel)] sm:p-5"
-                >
-                  {/* Departure Board Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
-                    <AnimatePresence mode="wait">
-                      <motion.span
-                        key={demo.venue}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.18 }}
-                        className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted"
-                      >
-                        {demo.venue} · Live Board
-                      </motion.span>
-                    </AnimatePresence>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-mint">
-                      <motion.span
-                        animate={{ opacity: [1, 0.35, 1] }}
-                        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-                        className="h-1.5 w-1.5 rounded-full bg-mint"
-                      />
-                      Live Sync
-                    </span>
-                  </div>
-
-                  {/* Live Board Rows */}
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={demo.key}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.22, ease: EASE_OUT }}
-                      className="divide-y divide-line rounded-md border border-line bg-lowest"
-                    >
-                      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                        <div className="min-w-0">
-                          <span className="block truncate text-[14px] font-semibold text-ink">
-                            {demo.queueName}
-                          </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
-                            {demo.location} · ~{demo.paceMin} min/visit
-                          </span>
-                        </div>
-                        <div className="shrink-0 text-right tabular-nums">
-                          <motion.span
-                            key={`${demo.key}-${position}`}
-                            initial={{ scale: 1.15, opacity: 0.6 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ duration: 0.2 }}
-                            className="block font-mono text-base font-bold text-mint"
-                          >
-                            {Math.max(0, demo.initialWaiting - (3 - position))} waiting
-                          </motion.span>
-                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mint-ink">
-                            OPEN
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                        <div className="min-w-0">
-                          <span className="block truncate text-[14px] font-semibold text-ink">
-                            {demo.secondaryName}
-                          </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
-                            {demo.secondaryMeta}
-                          </span>
-                        </div>
-                        <div className="shrink-0 text-right tabular-nums">
-                          <span className="block font-mono text-base font-bold text-ink">
-                            {demo.secondaryWaiting} waiting
-                          </span>
-                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-mint-ink">
-                            OPEN
-                          </span>
-                        </div>
-                      </div>
-                    </motion.div>
-                  </AnimatePresence>
-
-                  {/* Foreground Tactile Perforated Ticket Pass */}
-                  <motion.div
-                    layout
-                    transition={{ type: "spring", stiffness: 320, damping: 28 }}
-                    className={`relative grid overflow-hidden rounded-lg border transition-colors duration-200 sm:grid-cols-12 ${
-                      ticketStatus === "called"
-                        ? "border-mint bg-subtle"
-                        : "border-accent/70 bg-subtle"
-                    }`}
-                  >
-                    <div className="flex flex-col justify-between gap-3 p-4 sm:col-span-8">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-accent">
-                          Digital Ticket Pass
-                        </span>
-                        <AnimatePresence mode="wait">
-                          <motion.span
-                            key={ticketStatus}
-                            initial={{ scale: 0.85, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.85, opacity: 0 }}
-                            transition={{ duration: 0.16 }}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
-                              ticketStatus === "called"
-                                ? "bg-accent text-accent-ink"
-                                : "bg-mint-soft text-mint-ink"
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                ticketStatus === "called" ? "bg-accent-ink" : "bg-mint"
-                              }`}
-                            />
-                            {ticketStatus === "called" ? "your turn" : "waiting"}
-                          </motion.span>
-                        </AnimatePresence>
-                      </div>
-                      <div>
-                        <h2 className="font-display text-xl font-semibold text-ink">
-                          {demo.queueName}
-                        </h2>
-                        <p className="text-xs text-ink-muted">
-                          {demo.venue} · {demo.location}
-                        </p>
-                      </div>
-                      <div>
-                        <motion.button
-                          type="button"
-                          whileHover={{ x: ticketStatus === "called" ? 0 : 2 }}
-                          whileTap={{ scale: 0.96 }}
-                          onClick={advancePreview}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink transition-colors hover:border-accent cursor-pointer"
-                        >
-                          {ticketStatus === "called" ? (
-                            <>
-                              <RotateCcw className="h-3 w-3" /> Reset preview
-                            </>
-                          ) : (
-                            <>Advance line →</>
-                          )}
-                        </motion.button>
-                      </div>
-                    </div>
-
-                    {/* Tear-off Stub */}
-                    <div className="relative flex flex-col items-center justify-center gap-1 border-t border-dashed border-line bg-elevated p-4 text-center sm:col-span-4 sm:border-l sm:border-t-0">
-                      <span
-                        aria-hidden="true"
-                        className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-left-1.5 sm:-top-1.5"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="hidden h-3 w-3 rounded-full border border-line bg-surface sm:block sm:absolute sm:-bottom-1.5 sm:-left-1.5"
-                      />
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                        Ticket
-                      </span>
-                      <AnimatePresence mode="wait">
-                        <motion.span
-                          key={demo.ticketCode}
-                          initial={{ y: 8, opacity: 0 }}
-                          animate={{ y: 0, opacity: 1 }}
-                          exit={{ y: -8, opacity: 0 }}
-                          transition={{ duration: 0.18 }}
-                          className="font-mono text-[28px] font-bold leading-none text-accent whitespace-nowrap tabular-nums"
-                        >
-                          {demo.ticketCode}
-                        </motion.span>
-                      </AnimatePresence>
-                      <AnimatePresence mode="wait">
-                        <motion.span
-                          key={`${ticketStatus}-${position}-${demo.key}`}
-                          initial={{ y: 5, opacity: 0 }}
-                          animate={{ y: 0, opacity: 1 }}
-                          exit={{ y: -5, opacity: 0 }}
-                          transition={{ duration: 0.18 }}
-                          className="mt-0.5 font-mono text-[11px] font-semibold text-mint tabular-nums"
-                        >
-                          {ticketStatus === "called"
-                            ? `${demo.counter} · Now`
-                            : `Pos #${position} · ~${estMinutes}m`}
-                        </motion.span>
-                      </AnimatePresence>
-                    </div>
-                  </motion.div>
-                </motion.div>
-              </div>
-            </motion.div>
+            {/* Fully Interactive 3D-Tilted Live Board Widget */}
+            <HeroBoardWidget scrollBoardY={boardY} scrollBackingY={backingY} />
           </div>
         </section>
 
@@ -739,141 +423,144 @@ export function LandingPage() {
           </motion.div>
 
           <div className="grid gap-6 lg:grid-cols-12">
-            {/* Interactive Wait-Time Calculator Stub (5 cols) */}
+            {/* Interactive Wait-Time Calculator Stub with Cursor Spotlight */}
             <motion.div
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: "some" }}
               transition={{ duration: 0.55, ease: EASE_OUT }}
-              className="flex min-w-0 flex-col justify-between gap-6 rounded-lg border border-accent/55 bg-surface p-6 sm:p-8 lg:col-span-5"
+              className="lg:col-span-5"
             >
-              <div className="space-y-3">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
-                  Interactive Estimator · Demo
-                </span>
-                <h3 className="font-display text-[26px] font-semibold leading-snug text-ink">
-                  Every new visitor sees the real wait before joining
-                </h3>
-                <p className="text-sm leading-relaxed text-ink-muted">
-                  Drag the sliders to simulate a line and watch how QueueSys updates the next
-                  visitor&apos;s estimated wait immediately.
-                </p>
-              </div>
-
-              <div className="space-y-4 rounded-md border border-line bg-lowest p-4">
-                {/* Active tickets control */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                      Active tickets
+              <SpotlightCard className="h-full rounded-lg border border-accent/55 bg-surface p-6 sm:p-8">
+                <div className="flex h-full flex-col justify-between gap-6">
+                  <div className="space-y-3">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
+                      Interactive Estimator · Demo
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label="Remove ticket"
-                        onClick={() => setSimQueueCount((c) => Math.max(0, c - 1))}
-                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
-                        {simQueueCount}
+                    <h3 className="font-display text-[26px] font-semibold leading-snug text-ink">
+                      Every new visitor sees the real wait before joining
+                    </h3>
+                    <p className="text-sm leading-relaxed text-ink-muted">
+                      Drag the sliders to simulate a line and watch how QueueSys updates the next
+                      visitor&apos;s estimated wait immediately.
+                    </p>
+                  </div>
+
+                  <div className="space-y-4 rounded-md border border-line bg-lowest p-4">
+                    {/* Active tickets control */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                          Active tickets
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-label="Remove ticket"
+                            onClick={() => setSimQueueCount((c) => Math.max(0, c - 1))}
+                            className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
+                            <RollingValue value={simQueueCount} />
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Add ticket"
+                            onClick={() => setSimQueueCount((c) => Math.min(30, c + 1))}
+                            className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        value={simQueueCount}
+                        aria-label="Active tickets slider"
+                        onChange={(e) => setSimQueueCount(Number(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-subtle accent-[#F59E0B]"
+                      />
+                      <div className="flex min-h-[14px] flex-wrap items-center gap-1 pt-0.5">
+                        <AnimatePresence initial={false}>
+                          {Array.from({ length: visualDots }).map((_, i) => (
+                            <motion.span
+                              key={i}
+                              initial={{ scale: 0, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ scale: 0, opacity: 0 }}
+                              transition={{ type: "spring", stiffness: 420, damping: 26 }}
+                              className="h-2.5 w-4 rounded-[2px] border border-accent/60 bg-accent/25"
+                            />
+                          ))}
+                        </AnimatePresence>
+                        {simQueueCount > 12 && (
+                          <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                            +{simQueueCount - 12} more
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Avg pace control */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                          Avg pace (min)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-label="Decrease pace"
+                            onClick={() => setSimPace((p) => Math.max(1, p - 1))}
+                            className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
+                            <RollingValue value={simPace} />
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase pace"
+                            onClick={() => setSimPace((p) => Math.min(45, p + 1))}
+                            className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={45}
+                        value={simPace}
+                        aria-label="Average pace slider"
+                        onChange={(e) => setSimPace(Number(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-subtle accent-[#F59E0B]"
+                      />
+                    </div>
+
+                    <div className="flex items-baseline justify-between border-t border-dashed border-line pt-3">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                        Next joiner wait
                       </span>
-                      <button
-                        type="button"
-                        aria-label="Add ticket"
-                        onClick={() => setSimQueueCount((c) => Math.min(30, c + 1))}
-                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
+                      <span className="font-mono text-2xl font-bold text-mint tabular-nums">
+                        {simQueueCount === 0 ? (
+                          "No wait"
+                        ) : (
+                          <>
+                            ~<RollingValue value={simQueueCount * simPace} /> min
+                          </>
+                        )}
+                      </span>
                     </div>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={30}
-                    value={simQueueCount}
-                    aria-label="Active tickets slider"
-                    onChange={(e) => setSimQueueCount(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-subtle accent-[#F59E0B]"
-                  />
-                  {/* Live animated ticket stubs bar */}
-                  <div className="flex min-h-[14px] flex-wrap items-center gap-1 pt-0.5">
-                    <AnimatePresence initial={false}>
-                      {Array.from({ length: visualDots }).map((_, i) => (
-                        <motion.span
-                          key={i}
-                          initial={{ scale: 0, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          exit={{ scale: 0, opacity: 0 }}
-                          transition={{ type: "spring", stiffness: 420, damping: 26 }}
-                          className="h-2.5 w-4 rounded-[2px] border border-accent/60 bg-accent/25"
-                        />
-                      ))}
-                    </AnimatePresence>
-                    {simQueueCount > 12 && (
-                      <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                        +{simQueueCount - 12} more
-                      </span>
-                    )}
-                  </div>
                 </div>
-
-                {/* Avg pace control */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                      Avg pace (min)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label="Decrease pace"
-                        onClick={() => setSimPace((p) => Math.max(1, p - 1))}
-                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-8 text-center font-mono text-base font-bold text-ink tabular-nums">
-                        {simPace}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Increase pace"
-                        onClick={() => setSimPace((p) => Math.min(45, p + 1))}
-                        className="flex h-7 w-7 items-center justify-center rounded border border-line bg-subtle text-ink hover:border-accent cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={45}
-                    value={simPace}
-                    aria-label="Average pace slider"
-                    onChange={(e) => setSimPace(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-subtle accent-[#F59E0B]"
-                  />
-                </div>
-
-                <div className="flex items-baseline justify-between border-t border-dashed border-line pt-3">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
-                    Next joiner wait
-                  </span>
-                  <motion.span
-                    key={`${simQueueCount}-${simPace}`}
-                    initial={{ scale: 1.12, opacity: 0.7 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ duration: 0.16 }}
-                    className="font-mono text-2xl font-bold text-mint tabular-nums"
-                  >
-                    {simQueueCount === 0 ? "No wait" : `~${simQueueCount * simPace} min`}
-                  </motion.span>
-                </div>
-              </div>
+              </SpotlightCard>
             </motion.div>
 
             {/* Right Capabilities Index (7 cols) */}
@@ -887,9 +574,14 @@ export function LandingPage() {
                   transition={{ duration: 0.4, delay: idx * 0.05, ease: EASE_OUT }}
                   className="group grid gap-2 px-5 py-5 transition-colors hover:bg-subtle/60 sm:grid-cols-12 sm:items-baseline sm:gap-4 sm:px-6"
                 >
-                  <span className="text-[15px] font-semibold text-ink transition-colors group-hover:text-accent sm:col-span-4">
-                    {cap.title}
-                  </span>
+                  <div className="flex items-baseline gap-2.5 sm:col-span-4">
+                    <span className="font-mono text-[10px] font-semibold text-ink-muted/70 transition-colors group-hover:text-accent">
+                      {cap.index}
+                    </span>
+                    <span className="text-[15px] font-semibold text-ink transition-colors group-hover:text-accent">
+                      {cap.title}
+                    </span>
+                  </div>
                   <p className="text-sm leading-relaxed text-ink-muted sm:col-span-8">
                     {cap.description}
                   </p>
@@ -917,7 +609,6 @@ export function LandingPage() {
             </motion.div>
 
             <div className="overflow-hidden rounded-lg border border-line bg-surface">
-              {/* Scroll-driven top progress rail across the 4 steps */}
               <div className="h-[3px] w-full bg-subtle">
                 <motion.div
                   style={{ scaleX: stepsLineX, transformOrigin: "0% 50%" }}
@@ -933,12 +624,12 @@ export function LandingPage() {
                     viewport={{ once: true, amount: "some" }}
                     whileHover={{ y: -3 }}
                     transition={{ duration: 0.45, delay: idx * 0.08, ease: EASE_OUT }}
-                    className="flex flex-col gap-2.5 p-6 transition-colors hover:bg-subtle/40"
+                    className="group flex flex-col gap-2.5 p-6 transition-colors hover:bg-subtle/40"
                   >
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
                       {step.label}
                     </span>
-                    <h3 className="font-display text-xl font-semibold leading-snug text-ink">
+                    <h3 className="font-display text-xl font-semibold leading-snug text-ink transition-colors group-hover:text-accent">
                       {step.title}
                     </h3>
                     <p className="text-[13px] leading-relaxed text-ink-muted">
@@ -990,90 +681,91 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* AI Queue Intelligence Spotlight */}
-          <motion.aside
+          {/* AI Queue Intelligence Spotlight with Cursor Sheen */}
+          <motion.div
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: "some" }}
             transition={{ duration: 0.55, ease: EASE_OUT }}
-            className="min-w-0 overflow-hidden rounded-lg border border-accent/55 bg-surface lg:col-span-5"
+            className="min-w-0 lg:col-span-5"
           >
-            <div className="relative flex items-center justify-between border-b border-dashed border-line bg-subtle px-5 py-3.5">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
-                AI Queue Intelligence
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-ink-muted">
-                6-Hour Horizon
-              </span>
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-1.5 -left-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-1.5 -right-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
-              />
-            </div>
+            <SpotlightCard className="rounded-lg border border-accent/55 bg-surface">
+              <div className="relative flex items-center justify-between border-b border-dashed border-line bg-subtle px-5 py-3.5">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                  AI Queue Intelligence
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-ink-muted">
+                  6-Hour Horizon
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1.5 -left-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1.5 -right-1.5 h-3 w-3 rounded-full border border-accent/55 bg-canvas"
+                />
+              </div>
 
-            <div className="space-y-5 p-6">
-              <h3 className="font-display text-[24px] font-semibold leading-snug text-ink">
-                Wait-time prediction &amp; 6-hour demand forecasting
-              </h3>
-              <p className="text-sm leading-relaxed text-ink-muted">
-                QueueSys pairs a separate Python/FastAPI prediction service with your actual queue
-                history, comparing ML wait estimates and 6-hour forecasts against a transparent
-                historical-average baseline.
-              </p>
+              <div className="space-y-5 p-6">
+                <h3 className="font-display text-[24px] font-semibold leading-snug text-ink">
+                  Wait-time prediction &amp; 6-hour demand forecasting
+                </h3>
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  QueueSys pairs a separate Python/FastAPI prediction service with your actual queue
+                  history, comparing ML wait estimates and 6-hour forecasts against a transparent
+                  historical-average baseline.
+                </p>
 
-              {/* Animated sample demand bars (explicitly labeled as sample curve) */}
-              <div className="rounded-md border border-line bg-lowest p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                    6h arrival curve
-                  </span>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                    Sample preview
-                  </span>
-                </div>
-                <div className="flex h-20 items-end justify-between gap-2">
-                  {SAMPLE_CURVE.map((bar, idx) => (
-                    <div key={bar.hour} className="flex flex-1 flex-col items-center gap-1.5">
-                      <div className="flex h-14 w-full items-end">
-                        <motion.div
-                          initial={{ height: "0%" }}
-                          whileInView={{ height: `${bar.pct}%` }}
-                          viewport={{ once: true, amount: "some" }}
-                          transition={{ duration: 0.65, delay: 0.1 + idx * 0.08, ease: EASE_OUT }}
-                          className={`w-full rounded-t-sm ${
-                            bar.pct >= 80 ? "bg-accent" : "bg-mint/70"
-                          }`}
-                        />
+                <div className="rounded-md border border-line bg-lowest p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      6h arrival curve
+                    </span>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Sample preview
+                    </span>
+                  </div>
+                  <div className="flex h-20 items-end justify-between gap-2">
+                    {SAMPLE_CURVE.map((bar, idx) => (
+                      <div key={bar.hour} className="flex flex-1 flex-col items-center gap-1.5">
+                        <div className="flex h-14 w-full items-end">
+                          <motion.div
+                            initial={{ height: "0%" }}
+                            whileInView={{ height: `${bar.pct}%` }}
+                            viewport={{ once: true, amount: "some" }}
+                            transition={{ duration: 0.65, delay: 0.1 + idx * 0.08, ease: EASE_OUT }}
+                            className={`w-full rounded-t-sm ${
+                              bar.pct >= 80 ? "bg-accent" : "bg-mint/70"
+                            }`}
+                          />
+                        </div>
+                        <span className="font-mono text-[10px] text-ink-muted">{bar.hour}</span>
                       </div>
-                      <span className="font-mono text-[10px] text-ink-muted">{bar.hour}</span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="space-y-3 rounded-md border border-line bg-lowest p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Baseline Model
-                  </span>
-                  <span className="text-xs text-ink-muted">Your 30-day hourly ticket average</span>
-                </div>
-                <div className="h-px bg-line" />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
-                    ML Prediction
-                  </span>
-                  <span className="text-xs font-medium text-ink">
-                    Live pace + 6h arrival curve
-                  </span>
+                <div className="space-y-3 rounded-md border border-line bg-lowest p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Baseline Model
+                    </span>
+                    <span className="text-xs text-ink-muted">Your 30-day hourly ticket average</span>
+                  </div>
+                  <div className="h-px bg-line" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-mint">
+                      ML Prediction
+                    </span>
+                    <span className="text-xs font-medium text-ink">
+                      Live pace + 6h arrival curve
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </motion.aside>
+            </SpotlightCard>
+          </motion.div>
         </section>
 
         {/* Dramatic Closing CTA */}
@@ -1091,14 +783,15 @@ export function LandingPage() {
             <h2 className="max-w-3xl font-display text-3xl font-semibold tracking-tight text-ink sm:text-[48px] sm:leading-[1.1]">
               Make waiting the easiest part of the customer experience.
             </h2>
-            <motion.div whileHover={{ scale: 1.03, y: -2 }} whileTap={{ scale: 0.97 }}>
+            <Magnetic>
               <Link
                 to="/register"
-                className="inline-flex items-center gap-2 rounded-md bg-accent px-6 py-3 text-sm font-semibold text-accent-ink transition-colors duration-[110ms] hover:bg-accent-hover"
+                className="group inline-flex items-center gap-2 rounded-md bg-accent px-6 py-3 text-sm font-semibold text-accent-ink transition-colors duration-150 hover:bg-accent-hover"
               >
-                Get started with QueueSys <ArrowRight className="h-4 w-4" />
+                Get started with QueueSys{" "}
+                <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </Link>
-            </motion.div>
+            </Magnetic>
           </motion.div>
         </section>
 
