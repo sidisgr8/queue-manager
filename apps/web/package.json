@@ -14,6 +14,7 @@
     "@queuesys/contracts": "2.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.11",
+    "framer-motion": "^15.0.3",
     "lucide-react": "^1.8.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
