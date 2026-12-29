@@ -297,11 +297,11 @@ export function LandingPage() {
             }}
           />
 
-          <div className="relative mx-auto grid max-w-[1360px] items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
-            {/* Hero Copy (6 cols) */}
+          <div className="relative mx-auto grid max-w-[1360px] items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-20">
+            {/* Hero Copy (6 cols) — top-anchored so right widget interactions never shift it */}
             <motion.div
               style={{ y: heroCopyY }}
-              className="min-w-0 space-y-6 lg:col-span-6"
+              className="min-w-0 space-y-6 lg:col-span-6 lg:pt-8"
             >
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
