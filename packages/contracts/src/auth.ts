@@ -21,12 +21,22 @@ export const StrongPasswordSchema = z
   .regex(/[0-9]/, "Password must include at least one number")
   .regex(/[^A-Za-z0-9]/, "Password must include at least one special character");
 
+export const SendSignupCodeRequestSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address").max(254).transform((v) => v.toLowerCase()),
+});
+export type SendSignupCodeRequest = z.infer<typeof SendSignupCodeRequestSchema>;
+
 export const RegisterRequestSchema = z.object({
   email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
   password: StrongPasswordSchema,
   name: z.string().trim().min(1).max(100),
   accountType: z.enum(["customer", "business"]).default("customer"),
   businessName: z.string().trim().min(1).max(120).optional(),
+  emailCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Verification code must be 6 digits")
+    .optional(),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 

@@ -30,6 +30,15 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
     ipAddress: req.ip ?? "",
   });
 
+  const sendSignupCode: RequestHandler = async (req, res, next) => {
+    try {
+      const result = await authService.sendSignupCode(req.body.email);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
   const register: RequestHandler = async (req, res, next) => {
     try {
       const issued = await authService.register(req.body, metaOf(req));
@@ -228,6 +237,7 @@ export function createAuthController(authService: AuthService, env: AppEnv) {
   };
 
   return {
+    sendSignupCode,
     register,
     login,
     refresh,

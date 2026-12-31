@@ -6,6 +6,7 @@ import {
   RegisterRequestSchema,
   ResendVerificationRequestSchema,
   ResetPasswordRequestSchema,
+  SendSignupCodeRequestSchema,
   UpdateProfileRequestSchema,
   UpgradeToBusinessRequestSchema,
   VerifyEmailRequestSchema,
@@ -26,6 +27,12 @@ export function createAuthRouter(
   const controller = createAuthController(authService, env);
   const authLimiter = createAuthRateLimiter(env.NODE_ENV === "test" ? 500 : 30);
 
+  router.post(
+    "/signup/send-code",
+    authLimiter,
+    validateBody(SendSignupCodeRequestSchema),
+    controller.sendSignupCode,
+  );
   router.post("/register", authLimiter, validateBody(RegisterRequestSchema), controller.register);
   router.post("/login", authLimiter, validateBody(LoginRequestSchema), controller.login);
   router.post("/refresh", authLimiter, controller.refresh);

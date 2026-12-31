@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { AuthResponse, OAuthProvider, OAuthStartResponse, PublicUser } from "@queuesys/contracts";
-import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, Eye, EyeOff } from "lucide-react";
 import { apiRequest, setAccessToken } from "../api/client";
 import { Button, ErrorBanner, Input, QueueSysLogo, Select } from "../components/ui";
 
@@ -15,6 +15,49 @@ const PASSWORD_RULES = [
 
 function isPasswordStrong(pw: string): boolean {
   return PASSWORD_RULES.every((rule) => rule.test(pw));
+}
+
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  required,
+  minLength,
+  autoComplete,
+  placeholder,
+}: {
+  id: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  required?: boolean;
+  minLength?: number;
+  autoComplete?: string;
+  placeholder?: string;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        type={visible ? "text" : "password"}
+        required={required}
+        minLength={minLength}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        className="pr-10"
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-ink-muted transition-colors hover:text-ink cursor-pointer"
+      >
+        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
 }
 
 function PasswordChecklist({ password }: { password: string }) {
@@ -179,7 +222,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: PublicU
             <label className="text-xs font-medium text-ink-muted" htmlFor="password">Password</label>
             <Link to="/forgot-password" className="text-xs text-accent hover:underline">Forgot password?</Link>
           </div>
-          <Input id="password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput id="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         <Button type="submit" className="w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"} <ArrowRight className="h-3.5 w-3.5" />
@@ -196,15 +239,54 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: PublicU
 
 export function RegisterPage({ onAuthenticated }: { onAuthenticated: (user: PublicUser, token: string) => void }) {
   const navigate = useNavigate();
+  const [step, setStep] = useState<"details" | "verify">("details");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [accountType, setAccountType] = useState<"customer" | "business">("customer");
   const [businessName, setBusinessName] = useState("");
+  const [emailCode, setEmailCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  const requestCode = async (isResend = false) => {
+    setError("");
+    setInfo("");
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ message: string; cooldownSeconds?: number }>(
+        "/auth/signup/send-code",
+        {
+          method: "POST",
+          body: JSON.stringify({ email }),
+        },
+      );
+      setStep("verify");
+      setCooldown(res.cooldownSeconds ?? 60);
+      setEmailCode("");
+      setInfo(isResend ? `Fresh code sent to ${email}.` : res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send verification code");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isPasswordStrong(password)) return;
+    await requestCode(false);
+  };
+
+  const handleVerifyAndCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setBusy(true);
@@ -217,62 +299,124 @@ export function RegisterPage({ onAuthenticated }: { onAuthenticated: (user: Publ
           password,
           accountType,
           businessName: accountType === "business" ? businessName || undefined : undefined,
+          emailCode: emailCode.trim(),
         }),
       });
       setAccessToken(data.accessToken);
       onAuthenticated(data.user, data.accessToken);
       navigate(accountType === "business" ? "/overview" : "/discover");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration failed");
+      setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <AuthFrame title="Create your account" subtitle="Join lines remotely or operate queues for your business.">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error && <ErrorBanner message={error} />}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-ink-muted" htmlFor="name">Full name</label>
-          <Input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-ink-muted" htmlFor="accountType">Account type</label>
-          <Select id="accountType" value={accountType} onChange={(e) => setAccountType(e.target.value as "customer" | "business")}>
-            <option value="customer">Customer</option>
-            <option value="business">Business Owner / Manager</option>
-          </Select>
-        </div>
-        {accountType === "business" && (
+    <AuthFrame
+      title={step === "details" ? "Create your account" : "Verify your email"}
+      subtitle={
+        step === "details"
+          ? "We'll verify your email before creating your account."
+          : `Enter the 6-digit code we sent to ${email}.`
+      }
+    >
+      {step === "details" ? (
+        <>
+          <form onSubmit={handleSendCode} className="space-y-4">
+            {error && <ErrorBanner message={error} />}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-ink-muted" htmlFor="name">Full name</label>
+              <Input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-ink-muted" htmlFor="accountType">Account type</label>
+              <Select id="accountType" value={accountType} onChange={(e) => setAccountType(e.target.value as "customer" | "business")}>
+                <option value="customer">Customer</option>
+                <option value="business">Business Owner / Manager</option>
+              </Select>
+            </div>
+            {accountType === "business" && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-ink-muted" htmlFor="businessName">Business name</label>
+                <Input id="businessName" placeholder="e.g. City Health Clinic" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-ink-muted" htmlFor="email">Email</label>
+              <Input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-ink-muted" htmlFor="password">Password</label>
+              <PasswordInput
+                id="password"
+                minLength={8}
+                required
+                autoComplete="new-password"
+                placeholder="8+ chars, A–Z, a–z, 0–9, symbol"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <PasswordChecklist password={password} />
+            </div>
+            <Button type="submit" className="w-full" disabled={busy || !isPasswordStrong(password)}>
+              {busy ? "Sending code…" : "Send verification code"} <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </form>
+          <OAuthButtons onError={setError} accountType={accountType} businessName={businessName} />
+        </>
+      ) : (
+        <form onSubmit={handleVerifyAndCreate} className="space-y-4">
+          {error && <ErrorBanner message={error} />}
+          {info && (
+            <div className="rounded-md border border-mint-border bg-mint-soft px-3.5 py-2.5 text-xs text-mint-ink">
+              {info} Check Spam/Promotions if you don&apos;t see it.
+            </div>
+          )}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-ink-muted" htmlFor="businessName">Business name</label>
-            <Input id="businessName" placeholder="e.g. City Health Clinic" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+            <label className="text-xs font-medium text-ink-muted" htmlFor="emailCode">
+              6-digit verification code
+            </label>
+            <Input
+              id="emailCode"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              autoFocus
+              placeholder="000000"
+              value={emailCode}
+              onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="text-center font-mono text-2xl font-bold tracking-[0.35em]"
+            />
           </div>
-        )}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-ink-muted" htmlFor="email">Email</label>
-          <Input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-ink-muted" htmlFor="password">Password</label>
-          <Input
-            id="password"
-            type="password"
-            minLength={8}
-            required
-            autoComplete="new-password"
-            placeholder="8+ chars, A–Z, a–z, 0–9, symbol"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <PasswordChecklist password={password} />
-        </div>
-        <Button type="submit" className="w-full" disabled={busy || !isPasswordStrong(password)}>
-          {busy ? "Creating…" : "Create account"} <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
-      </form>
-      <OAuthButtons onError={setError} accountType={accountType} businessName={businessName} />
+          <Button type="submit" className="w-full" disabled={busy || emailCode.length !== 6}>
+            {busy ? "Verifying…" : "Verify & create account"} <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+          <div className="flex items-center justify-between pt-1 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setStep("details");
+                setError("");
+                setInfo("");
+              }}
+              className="text-ink-muted hover:text-ink cursor-pointer"
+            >
+              ← Change email
+            </button>
+            <button
+              type="button"
+              disabled={busy || cooldown > 0}
+              onClick={() => void requestCode(true)}
+              className="font-medium text-accent hover:underline disabled:text-ink-muted disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+            >
+              {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+            </button>
+          </div>
+        </form>
+      )}
       <p className="mt-5 text-center text-xs text-ink-muted">
         Already have an account?{" "}
         <Link to="/login" className="font-medium text-accent hover:underline">Sign in</Link>
@@ -375,9 +519,8 @@ export function ResetPasswordPage() {
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-ink-muted" htmlFor="newPassword">New password</label>
-            <Input
+            <PasswordInput
               id="newPassword"
-              type="password"
               minLength={8}
               required
               placeholder="8+ chars, A–Z, a–z, 0–9, symbol"

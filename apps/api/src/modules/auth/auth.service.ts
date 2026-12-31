@@ -14,9 +14,11 @@ import type { EmailProvider } from "../../shared/email/emailProvider.js";
 import { AppError } from "../../shared/errors.js";
 import { hashPassword, verifyPassword } from "../../shared/security/password.js";
 import { generateOpaqueToken, hashToken, signAccessToken } from "../../shared/security/tokens.js";
+import { timingSafeEqualStrings } from "../../shared/security/pkce.js";
 import { UserModel, type UserDoc } from "./user.model.js";
 import { SessionModel } from "./session.model.js";
 import { AuthTokenModel, type AuthTokenType } from "./authToken.model.js";
+import { SignupVerificationModel } from "./signupVerification.model.js";
 import { createTenantWithOwner } from "../tenants/tenant.service.js";
 import { recordAuditLog } from "../tenants/auditLog.model.js";
 import { ACTIVE_TICKET_STATUSES, TicketModel } from "../queues/ticket.model.js";
@@ -49,11 +51,21 @@ export function toPublicUser(user: UserDoc): PublicUser {
   };
 }
 
+const SIGNUP_OTP_TTL_MS = 10 * 60 * 1000;
+const SIGNUP_OTP_COOLDOWN_MS = 60 * 1000;
+const SIGNUP_OTP_MAX_ATTEMPTS = 5;
+
 export class AuthService {
+  private readonly enforcePreSignupVerification: boolean;
+
   constructor(
     private readonly env: AppEnv,
     private readonly emailProvider: EmailProvider,
-  ) {}
+  ) {
+    this.enforcePreSignupVerification =
+      env.REQUIRE_EMAIL_VERIFICATION ??
+      (env.EMAIL_PROVIDER === "smtp" || env.EMAIL_PROVIDER === "resend");
+  }
 
   private async issueSession(
     user: UserDoc,
@@ -111,10 +123,135 @@ export class AuthService {
     return raw;
   }
 
+  async sendSignupCode(email: string): Promise<{ message: string; cooldownSeconds: number }> {
+    const existingUser = await UserModel.findOne({ email }).select("_id").lean();
+    if (existingUser) {
+      throw AppError.conflict("An account with this email already exists. Sign in instead.");
+    }
+
+    const now = Date.now();
+    const existingCode = await SignupVerificationModel.findOne({ email });
+    if (existingCode) {
+      const elapsed = now - existingCode.lastSentAt.getTime();
+      if (elapsed < SIGNUP_OTP_COOLDOWN_MS) {
+        const waitSec = Math.ceil((SIGNUP_OTP_COOLDOWN_MS - elapsed) / 1000);
+        throw new AppError(
+          429,
+          "RATE_LIMITED",
+          `Please wait ${waitSec}s before requesting another code.`,
+        );
+      }
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashToken(`${email}:${code}`);
+    const expiresAt = new Date(now + SIGNUP_OTP_TTL_MS);
+
+    await SignupVerificationModel.findOneAndUpdate(
+      { email },
+      {
+        $set: {
+          codeHash,
+          attempts: 0,
+          lastSentAt: new Date(now),
+          expiresAt,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    try {
+      await this.emailProvider.send({
+        to: email,
+        subject: `${code} is your QueueSys verification code`,
+        text: `Your QueueSys signup verification code is ${code}. It expires in 10 minutes. If you didn't request this, ignore this email.`,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys Verification Code</h2><p style="margin:0 0 16px;font-size:14px;color:#cbd5e1;">Enter this 6-digit code to verify your email and finish creating your account:</p><div style="margin:0 0 16px;padding:16px;background:#12171e;border:1px solid #334155;border-radius:8px;text-align:center;font-family:monospace;font-size:32px;font-weight:700;letter-spacing:0.3em;color:#f59e0b;">${code}</div><p style="margin:0;font-size:12px;color:#94a3b8;">This code expires in 10 minutes. If you didn't try to sign up, you can ignore this email.</p></div>`,
+      });
+    } catch {
+      await SignupVerificationModel.deleteOne({ email });
+      throw new AppError(
+        502,
+        "EMAIL_SEND_FAILED",
+        "Could not send verification email. Please check the email address and try again.",
+      );
+    }
+
+    return {
+      message: `A 6-digit verification code has been sent to ${email}.`,
+      cooldownSeconds: 60,
+    };
+  }
+
   async register(input: RegisterRequest, meta: SessionMeta): Promise<IssuedAuth & { verificationToken?: string }> {
     const existing = await UserModel.findOne({ email: input.email });
     if (existing) {
       throw AppError.conflict("An account with this email already exists");
+    }
+
+    let preVerified = false;
+    if (this.enforcePreSignupVerification || input.emailCode) {
+      if (!input.emailCode) {
+        throw new AppError(
+          400,
+          "EMAIL_CODE_REQUIRED",
+          "Please verify your email address with the 6-digit code before creating an account.",
+        );
+      }
+
+      const pending = await SignupVerificationModel.findOne({ email: input.email });
+      if (!pending || pending.expiresAt.getTime() <= Date.now()) {
+        throw new AppError(
+          400,
+          "INVALID_EMAIL_CODE",
+          "Verification code expired or not requested. Please request a new code.",
+        );
+      }
+
+      if (pending.attempts >= SIGNUP_OTP_MAX_ATTEMPTS) {
+        await SignupVerificationModel.deleteOne({ _id: pending._id });
+        throw new AppError(
+          429,
+          "TOO_MANY_ATTEMPTS",
+          "Too many incorrect codes. Please request a new verification code.",
+        );
+      }
+
+      const expectedHash = hashToken(`${input.email}:${input.emailCode}`);
+      if (!timingSafeEqualStrings(expectedHash, pending.codeHash)) {
+        const updatedAttempts = pending.attempts + 1;
+        if (updatedAttempts >= SIGNUP_OTP_MAX_ATTEMPTS) {
+          await SignupVerificationModel.deleteOne({ _id: pending._id });
+          throw new AppError(
+            429,
+            "TOO_MANY_ATTEMPTS",
+            "Too many incorrect codes. Please request a new verification code.",
+          );
+        }
+        await SignupVerificationModel.updateOne(
+          { _id: pending._id },
+          { $inc: { attempts: 1 } },
+        );
+        const left = SIGNUP_OTP_MAX_ATTEMPTS - updatedAttempts;
+        throw new AppError(
+          400,
+          "INVALID_EMAIL_CODE",
+          `Invalid verification code (${left} attempt${left === 1 ? "" : "s"} left).`,
+        );
+      }
+
+      // Atomically consume the single-use code before creating the account
+      const consumed = await SignupVerificationModel.findOneAndDelete({
+        _id: pending._id,
+        codeHash: pending.codeHash,
+      });
+      if (!consumed) {
+        throw new AppError(
+          400,
+          "INVALID_EMAIL_CODE",
+          "Verification code was already used. Please request a new code.",
+        );
+      }
+      preVerified = true;
     }
 
     const passwordHash = await hashPassword(input.password, this.env.BCRYPT_ROUNDS);
@@ -125,7 +262,7 @@ export class AuthService {
       passwordHash,
       name: input.name,
       role: isBusiness ? "owner" : "customer",
-      emailVerified: false,
+      emailVerified: preVerified,
       activeTenantId: null,
       oauthAccounts: [],
     });
@@ -138,17 +275,19 @@ export class AuthService {
       await user.save();
     }
 
-    const verifyToken = await this.createOneTimeToken(user, "email_verification", 24 * 60);
-    const verifyUrl = `${this.env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(verifyToken)}`;
-    try {
-      await this.emailProvider.send({
-        to: user.email,
-        subject: "Verify your QueueSys email",
-        text: `Welcome to QueueSys, ${user.name}! Verify your email here: ${verifyUrl}`,
-        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys</h2><p style="margin:0 0 16px;">Welcome, ${user.name}! Confirm your email address to secure your account.</p><a href="${verifyUrl}" style="display:inline-block;background:#f59e0b;color:#1c1000;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:6px;">Verify email</a><p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">This link expires in 24 hours.</p></div>`,
-      });
-    } catch {
-      // Do not fail registration if the email provider is temporarily unreachable
+    if (!preVerified) {
+      const verifyToken = await this.createOneTimeToken(user, "email_verification", 24 * 60);
+      const verifyUrl = `${this.env.FRONTEND_URL}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+      try {
+        await this.emailProvider.send({
+          to: user.email,
+          subject: "Verify your QueueSys email",
+          text: `Welcome to QueueSys, ${user.name}! Verify your email here: ${verifyUrl}`,
+          html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b0e12;color:#f1f5f9;border-radius:10px;border:1px solid #26303d;"><h2 style="margin:0 0 8px;color:#f59e0b;">QueueSys</h2><p style="margin:0 0 16px;">Welcome, ${user.name}! Confirm your email address to secure your account.</p><a href="${verifyUrl}" style="display:inline-block;background:#f59e0b;color:#1c1000;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:6px;">Verify email</a><p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">This link expires in 24 hours.</p></div>`,
+        });
+      } catch {
+        // Do not fail registration if the email provider is temporarily unreachable
+      }
     }
 
     await recordAuditLog({
